@@ -7,3 +7,5 @@ asyncpg==0.32.0
 uvicorn==0.56.0
 # jztech-core NO va aca por nombre: se instala desde el wheel del release, con hash (ver README).
 # Desarrollo local: pip install -e ../jztech-core
+# Zonas horarias para zoneinfo: Windows y las imagenes slim no las traen.
+tzdata==2026.2
