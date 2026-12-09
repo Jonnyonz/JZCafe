@@ -9,7 +9,7 @@ from app.main import create_app
 def test_paginas_se_sirven_sin_sesion_y_con_csp():
     # Sin `with`: el lifespan no corre, asi que esto prueba que las paginas no tocan la base.
     client = TestClient(create_app(Settings(database_url="postgresql://no-usado/x", secret_key="k" * 40)))
-    for ruta in ("/", "/camarero.html", "/cocina.html", "/reservas.html", "/admin.html", "/ticket.html", "/m/un-token-cualquiera-de-mesa"):
+    for ruta in ("/", "/camarero.html", "/cocina.html", "/reservas.html", "/reservar.html", "/admin.html", "/ticket.html", "/m/un-token-cualquiera-de-mesa"):
         r = client.get(ruta)
         assert r.status_code == 200, ruta
         assert "text/html" in r.headers["content-type"], ruta

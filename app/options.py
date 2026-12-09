@@ -30,6 +30,20 @@ class DiscountTier(BaseModel):
     pct: int = Field(ge=0, le=100)
 
 
+class Franja(BaseModel):
+    """Horario en que se toman reservas por la pagina publica. `hasta` es el ultimo turno que se ofrece."""
+
+    dia: int = Field(ge=0, le=6, description="0 = lunes ... 6 = domingo")
+    desde: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    hasta: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
+    @model_validator(mode="after")
+    def _orden(self) -> "Franja":
+        if self.hasta < self.desde:
+            raise ValueError("En un horario de reservas, 'hasta' no puede ser anterior a 'desde'.")
+        return self
+
+
 class Options(BaseModel):
     nombre_local: str = Field(default="JZCafe", min_length=1, max_length=60)
     moneda: str = Field(default="ARS", pattern=r"^[A-Z]{3}$")
@@ -41,6 +55,14 @@ class Options(BaseModel):
     reserva_turno_min: int = Field(default=90, ge=15, le=600)
     reserva_aviso_min: int = Field(default=180, ge=0, le=1440)
     reserva_espera_min: int = Field(default=30, ge=5, le=1440)
+    # Reserva por la pagina publica (/reservar.html): apagada hasta que el local cargue sus horarios.
+    reserva_online: bool = False
+    reserva_horarios: list[Franja] = Field(default=[], max_length=28)
+    reserva_intervalo_min: int = Field(default=30, ge=5, le=240)
+    reserva_max_personas: int = Field(default=8, ge=1, le=50)
+    reserva_dias_adelante: int = Field(default=30, ge=0, le=365)
+    # Direccion (por ejemplo, un webhook de n8n) que recibe un aviso cuando una reserva se crea, confirma o cancela.
+    reserva_webhook_url: str = Field(default="", max_length=300, pattern=r"^(https?://\S+)?$")
     # Pedidos: unidades por producto y productos distintos por envio.
     max_cantidad: int = Field(default=20, ge=1, le=99)
     max_lineas: int = Field(default=20, ge=1, le=50)
@@ -78,6 +100,10 @@ def canonical(value: str, choices: Iterable[str]) -> str | None:
     """El nombre tal como esta en las opciones, o None si no es ninguno."""
     wanted = norm(value)
     return next((c for c in choices if norm(c) == wanted), None)
+
+
+# Lo que no viaja a las pantallas del personal: solo lo ve y lo edita el administrador.
+PRIVATE = {"reserva_webhook_url"}
 
 
 def opts(request: Request) -> Options:

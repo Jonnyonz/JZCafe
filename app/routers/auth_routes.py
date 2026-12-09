@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+from app.options import PRIVATE
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from jztech_core import (
     clear_session_cookie,
@@ -76,7 +77,7 @@ async def me(request: Request, user: dict = Depends(current_user)) -> dict:
         "rol": user["role"],
         "csrf_token": generate_csrf_token(request.app.state.settings.secret_key, str(user["id"])),
         # Opciones del local que las pantallas necesitan (moneda, restricciones, medios de pago, tiempos).
-        "config": request.app.state.options.model_dump(),
+        "config": request.app.state.options.model_dump(exclude=PRIVATE),
     }
 
 

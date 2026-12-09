@@ -33,6 +33,12 @@ PUBLIC_PATHS = [
     "/api/public/tables/{token}/order",
     "/jz/suite.css",
     "/m/{token}",
+    "/api/public/reservations/info",
+    "/api/public/reservations/slots",
+    "/api/public/reservations",
+    "/api/public/reservations/by-token/{token}",
+    "/api/public/reservations/by-token/{token}/cancel",
+    "/r/{token}",
     "/api/v1/openapi.json",
 ]
 # Rutas de la API de integraciones: no usan sesion, las protege la clave Bearer (app.routers.v1.api_key).
@@ -77,6 +83,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.login_limiter = RateLimiter(limit=5, window_seconds=15 * 60)
     # Pedidos desde QR: 30 por minuto por IP.
     app.state.order_limiter = RateLimiter(limit=30, window_seconds=60)
+    # Reservas por la pagina publica: 10 por hora por IP.
+    app.state.booking_limiter = RateLimiter(limit=10, window_seconds=60 * 60)
     # API de integraciones: 120 llamadas por minuto por clave.
     app.state.api_limiter = RateLimiter(limit=120, window_seconds=60)
 
@@ -115,6 +123,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def pagina_mesa(token: str) -> FileResponse:
         # La misma pagina para cualquier token: la mesa la valida la API publica.
         return FileResponse(static / "cliente.html", headers={"Cache-Control": "no-store"})
+
+    @app.get("/r/{token}", include_in_schema=False)
+    async def pagina_reserva(token: str) -> FileResponse:
+        # El enlace de cancelacion que recibe el cliente: la reserva la valida la API publica.
+        return FileResponse(static / "reservar.html", headers={"Cache-Control": "no-store"})
 
     # Fotos de productos: las sube el administrador, validadas y con nombre aleatorio.
     settings.photos_dir.mkdir(parents=True, exist_ok=True)

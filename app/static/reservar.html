@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Reservar · JZCafe</title>
+<script src="/tema.js"></script>
+<link rel="stylesheet" href="/jz/suite.css">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body class="cliente">
+
+<header class="barra">
+  <span class="logo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h3"/></svg></span>
+  <div><span class="cap" id="local">JZCafe</span><strong id="titulo">Reservar</strong></div>
+</header>
+
+<main class="reservar">
+  <p id="error" class="error" role="alert"></p>
+  <p id="cerrada" class="muted" hidden>Este local no toma reservas por esta página.</p>
+
+  <form id="f-reservar" class="tarjeta" hidden>
+    <div class="par-igual">
+      <label>Fecha <input name="day" type="date" required></label>
+      <label>Personas <input name="party_size" type="number" min="1" value="2" required inputmode="numeric"></label>
+    </div>
+    <label>Hora
+      <select name="at" required></select>
+    </label>
+    <p id="sin-turnos" class="muted" hidden>No hay horarios para reservar ese día. Probá con otra fecha.</p>
+    <label>Nombre <input name="customer_name" required maxlength="120" autocomplete="name"></label>
+    <label>Teléfono (WhatsApp) <input name="phone" type="tel" required maxlength="30" autocomplete="tel" inputmode="tel"></label>
+    <label>Aclaración <input name="notes" maxlength="300" placeholder="Opcional"></label>
+    <p class="muted">Tu nombre y tu teléfono se usan solo para esta reserva.</p>
+    <button class="btn btn-p" id="reservar">Pedir la reserva</button>
+  </form>
+
+  <section id="hecha" class="tarjeta" hidden>
+    <h1>Recibimos tu pedido de reserva</h1>
+    <p id="hecha-detalle"></p>
+    <p>Queda <strong>pendiente</strong> hasta que el local la confirme.</p>
+    <p>Guardá este enlace: sirve para ver cómo está tu reserva y para cancelarla.</p>
+    <p><a id="hecha-enlace" class="mono enlace-largo"></a></p>
+  </section>
+
+  <section id="mia" class="tarjeta" hidden>
+    <h1 id="mia-nombre"></h1>
+    <p id="mia-detalle"></p>
+    <p><span id="mia-estado" class="badge"></span></p>
+    <button class="btn btn-dg-o" id="cancelar" hidden>Cancelar la reserva</button>
+  </section>
+</main>
+
+<script type="module" src="/reservar.js"></script>
+</body>
+</html>

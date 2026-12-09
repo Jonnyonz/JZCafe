@@ -104,8 +104,12 @@ En producción se instala con uno de los instaladores (ver *Instalación en un s
 | `/reservas.html` | camarero, admin | Agenda de reservas por día: alta, mesa, llegó, no vino, cancelar |
 | `/admin.html` | admin | Menú, recetas, fotos, stock, mesas (QR), usuarios y reportes |
 | `/m/<token>` | cliente | Menú de la mesa, pedido y su estado. Es la dirección que lleva el QR |
+| `/reservar.html` | cliente | Pedir una reserva en los horarios del local (se prende en Configuración) |
+| `/r/<token>` | cliente | Ver la propia reserva y cancelarla. Es el enlace que recibe al reservar |
 
 **Configuración del local.** Lo que cambia de un lugar a otro (nombre, moneda, medios de pago, restricciones alimentarias, tiempos de cocina y de reservas, límites de pedido, avisos de vencimiento) se edita en Administración, pestaña *Configuración*, y se guarda en la base. La zona horaria va en `TIMEZONE` del `.env`.
+
+**Reservas y WhatsApp.** JZCafe no habla con WhatsApp: en Configuración se carga una dirección (por ejemplo, un webhook de n8n) que recibe un POST cuando una reserva se crea, se confirma o se cancela, con los datos de la reserva y, al crearla, la ruta del enlace de cancelación. Ese otro sistema manda el mensaje y, si el cliente responde, confirma o cancela por `/api/v1/reservas` con una clave de alcance *lectura y reservas*. Para el recordatorio alcanza con consultar `GET /api/v1/reservas?dia=...`.
 
 **Aspecto.** Usa el sistema visual de la Suite (`/jz/suite.css`): barra lateral con la navegación del rol y tema claro u oscuro, que sigue al del equipo y se cambia desde la barra lateral.
 
@@ -205,7 +209,7 @@ Hecho:
 
 Pendiente:
 
-- Reservas: página para que el cliente reserve solo y enlace de cancelación. Hoy las carga el personal desde `/reservas.html` o entran por la API (por ejemplo, un asistente de WhatsApp), que también confirma y cancela.
+- Reservas: cupo por horario en la página pública (hoy decide el personal al confirmar) y el flujo de WhatsApp, que se arma fuera de JZCafe (n8n) con el aviso de reservas y la API.
 - Facturación electrónica (segunda etapa, con JZBill).
 
 ## Licencia

@@ -1,5 +1,28 @@
 # Cambios
 
+## 0.8.0 — 2026-12-09
+
+Reservas, segunda etapa: el cliente reserva solo, puede cancelar con su enlace, y el sistema avisa a otro
+(por ejemplo n8n, para WhatsApp). No trae migración.
+
+- **Página pública `/reservar.html`**: fecha, personas, hora, nombre y teléfono. Ofrece solo los horarios que el
+  local cargó. La reserva entra **pendiente y sin mesa**: el personal la confirma (botón nuevo **Confirmar** en
+  Reservas) y le asigna mesa. Si nadie la confirma dentro del plazo, vence sola. Viene **apagada**: se prende en
+  Configuración después de cargar los horarios.
+- **Enlace de cancelación** (`/r/<token>`): al terminar, el cliente recibe un enlace para ver el estado de su
+  reserva y cancelarla. Muestra nombre, día, hora y personas; no el teléfono ni las notas. En la base queda solo
+  el hash del token.
+- **Configuración, Reservas**: prender la reserva pública, horarios por día (varias franjas por día), un turno
+  cada tantos minutos, máximo de personas por reserva y hasta cuántos días adelante.
+- **Aviso a otro sistema**: si se carga una dirección, JZCafe le manda un POST con
+  `{"evento": "reserva.creada" | "reserva.confirmada" | "reserva.cancelada", "origen": "web" | "personal" | "api" | "cliente", "reserva": {...}, "cancelar": "/r/..."}`.
+  El enlace de cancelación viaja solo en `reserva.creada`. Si el otro sistema no responde, la reserva queda
+  guardada igual y el fallo se anota en el registro. La dirección la ve solo el administrador.
+- **API**: `POST /api/v1/reservas` devuelve además `cancelar`, la ruta del enlace para el cliente.
+- Límite: 10 reservas por hora por IP en la página pública.
+
+La página pública no controla cuántas reservas entran en un mismo horario: decide el personal al confirmar.
+
 ## 0.7.0 — 2026-12-09
 
 El sistema se adapta a cada local: configuración editable, asientos y unión de mesas, y reservas en la API.

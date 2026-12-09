@@ -156,6 +156,10 @@ class Reserva(BaseModel):
     vence: datetime | None = Field(description="Solo en una reserva pendiente: hasta cuando se la puede confirmar.")
 
 
+class ReservaCreada(Reserva):
+    cancelar: str = Field(description="Ruta del enlace para que el cliente cancele (anteponer el dominio). No se vuelve a mostrar.")
+
+
 class ReservaNueva(res.ReservationIn):
     confirmed: bool = Field(
         default=False,
@@ -335,7 +339,7 @@ async def reservas(
     return await res.list_reservations(request.app.state.pool, dia or local_today(), phone)
 
 
-@router.post("/reservas", response_model=Reserva, status_code=201)
+@router.post("/reservas", response_model=ReservaCreada, status_code=201)
 async def crear_reserva(body: ReservaNueva, request: Request, key: dict = Depends(can_reserve)) -> dict:
     """Crea una reserva. Requiere una clave con alcance 'reservas'.
 
@@ -344,7 +348,9 @@ async def crear_reserva(body: ReservaNueva, request: Request, key: dict = Depend
     """
     async with request.app.state.pool.acquire() as conn:
         async with conn.transaction():
-            return await res.create_reservation(conn, opts(request), body, confirmed=body.confirmed)
+            created, cancel_path = await res.create_reservation(conn, opts(request), body, confirmed=body.confirmed)
+    res.notify(request.app, "creada", created, source="api", cancel_path=cancel_path)
+    return {**created, "cancelar": cancel_path}
 
 
 async def _set_status(request: Request, reserva_id: int, status: str, allowed: tuple[str, ...]) -> dict:
@@ -356,7 +362,9 @@ async def _set_status(request: Request, reserva_id: int, status: str, allowed: t
                 raise HTTPException(status_code=404, detail="Reserva no encontrada.")
             if current not in allowed:
                 raise HTTPException(status_code=409, detail=f"La reserva esta {current.replace('_', ' ')}.")
-            return await res.change_reservation(conn, opts(request), reserva_id, res.ReservationPatch(status=status))
+            changed, before = await res.change_reservation(conn, opts(request), reserva_id, res.ReservationPatch(status=status))
+    res.notify_change(request.app, changed, before, source="api")
+    return changed
 
 
 @router.post("/reservas/{reserva_id}/confirmar", response_model=Reserva)

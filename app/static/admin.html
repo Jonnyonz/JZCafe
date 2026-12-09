@@ -157,6 +157,19 @@
         <label>Avisar en Mesas con esta anticipación (minutos) <input name="reserva_aviso_min" type="number" min="0" max="1440" required></label>
         <label>Plazo para confirmar una reserva pendiente (minutos) <input name="reserva_espera_min" type="number" min="5" max="1440" required></label>
       </div>
+      <h3>Reserva por la página pública</h3>
+      <p class="muted">El cliente pide la reserva en <a id="c-enlace" class="mono"></a>. Entra pendiente y sin mesa: se confirma y se le asigna mesa desde Reservas. Si nadie la confirma dentro del plazo, vence sola.</p>
+      <label class="tilde"><input name="reserva_online" type="checkbox"> Tomar reservas por la página pública</label>
+      <div class="campos">
+        <label>Un turno cada (minutos) <input name="reserva_intervalo_min" type="number" min="5" max="240" required></label>
+        <label>Máximo de personas por reserva <input name="reserva_max_personas" type="number" min="1" max="50" required></label>
+        <label>Hasta cuántos días adelante <input name="reserva_dias_adelante" type="number" min="0" max="365" required></label>
+      </div>
+      <h3>Horarios en que se toman reservas</h3>
+      <p class="muted">Un renglón por franja; un día puede tener varias (mediodía y noche). "Hasta" es el último turno que se ofrece.</p>
+      <div id="c-horarios"></div>
+      <h3>Aviso a otro sistema</h3>
+      <label>Dirección que recibe un aviso cuando una reserva se crea, se confirma o se cancela (por ejemplo, un webhook de n8n para WhatsApp) <input name="reserva_webhook_url" type="url" maxlength="300" placeholder="https://..."></label>
       <h2>Stock</h2>
       <div class="campos">
         <label>Avisar vencimientos con esta anticipación (días) <input name="vencimiento_aviso_dias" type="number" min="0" max="60" required></label>

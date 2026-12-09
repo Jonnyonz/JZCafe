@@ -512,7 +512,7 @@ def test_reservations_agenda_table_clash_and_states(admin):
 
 def test_options_are_editable_and_rule_orders(admin):
     defaults = admin.get("/api/admin/options").json()
-    assert defaults["medios_de_pago"][0] == "Efectivo" and admin.get("/api/auth/me").json()["config"] == defaults
+    assert defaults["medios_de_pago"][0] == "Efectivo" and {**admin.get("/api/auth/me").json()["config"], "reserva_webhook_url": ""} == defaults
 
     cat = unsafe(admin, "POST", "/api/admin/categories", json={"name": "Bar"}).json()["id"]
     prod = unsafe(admin, "POST", "/api/admin/products", json={"category_id": cat, "name": "Agua", "price_cents": 100}).json()["id"]
@@ -605,6 +605,7 @@ def test_api_v1_reservations_hold_confirm_and_cancel(admin):
     assert nueva.status_code == 201, nueva.text
     r = nueva.json()
     assert r["estado"] == "pendiente" and r["vence"] and r["mesa"] == "Mesa 1" and r["telefono"] == "+541155551234"
+    assert r["cancelar"].startswith("/r/")
     # La pendiente ya ocupa la mesa.
     assert api.post("/api/v1/reservas", json=body, headers=claves["reservas"]).status_code == 409
 
@@ -631,3 +632,69 @@ def test_api_v1_reservations_hold_confirm_and_cancel(admin):
     assert api.post(f"/api/v1/reservas/{otra['id']}/confirmar", headers=claves["reservas"]).status_code == 409
     assert api.get(f"/api/v1/reservas?dia={body['day']}", headers=claves["lectura"]).json()[-1]["estado"] == "vencida"
     assert api.post("/api/v1/reservas", json={**body, "confirmed": True}, headers=claves["reservas"]).json()["estado"] == "confirmada"
+
+
+def test_public_booking_slots_hold_cancel_link_and_webhook(admin, monkeypatch):
+    import json
+    import time as clock
+
+    from app.routers import reservations
+
+    avisos = []
+    monkeypatch.setattr(reservations, "_send", lambda url, body: avisos.append((url, json.loads(body))))
+
+    def esperar(n):
+        for _ in range(100):
+            if len(avisos) >= n:
+                break
+            clock.sleep(0.02)
+        return [a[1]["evento"] for a in avisos]
+
+    day = local_today() + timedelta(days=1)
+    body = {"customer_name": "Luz", "phone": "11 5555-0000", "party_size": 2, "day": day.isoformat(), "at": "12:30"}
+    api = anonymous(admin)
+
+    # Apagada por defecto.
+    assert api.get("/api/public/reservations/info").json()["habilitada"] is False
+    assert api.post("/api/public/reservations", json=body).status_code == 404
+
+    login(admin, "admin")
+    defaults = admin.get("/api/admin/options").json()
+    nuevas = {**defaults, "reserva_online": True, "reserva_max_personas": 6, "reserva_webhook_url": "http://n8n.local/webhook/reservas",
+              "reserva_horarios": [{"dia": day.weekday(), "desde": "12:00", "hasta": "13:00"}]}
+    assert unsafe(admin, "PUT", "/api/admin/options", json={**nuevas, "reserva_horarios": [{"dia": 0, "desde": "13:00", "hasta": "12:00"}]}).status_code == 422
+    assert unsafe(admin, "PUT", "/api/admin/options", json={**nuevas, "reserva_webhook_url": "file:///etc/passwd"}).status_code == 422
+    assert unsafe(admin, "PUT", "/api/admin/options", json=nuevas).status_code == 200
+    # La direccion del aviso no viaja a las pantallas del personal.
+    assert "reserva_webhook_url" not in admin.get("/api/auth/me").json()["config"]
+
+    api = anonymous(admin)
+    assert api.get(f"/api/public/reservations/slots?day={day}").json() == ["12:00", "12:30", "13:00"]
+    assert api.get(f"/api/public/reservations/slots?day={day + timedelta(days=1)}").json() == []
+    assert api.post("/api/public/reservations", json={**body, "at": "15:00"}).status_code == 400
+    assert api.post("/api/public/reservations", json={**body, "party_size": 7}).status_code == 400
+    hecha = api.post("/api/public/reservations", json=body)
+    assert hecha.status_code == 201, hecha.text
+    enlace = hecha.json()["cancelar"]
+    assert enlace.startswith("/r/") and hecha.json()["hora"] == "12:30"
+    assert api.get(enlace).status_code == 200  # la pagina del enlace
+    token = enlace[3:]
+
+    vista = api.get(f"/api/public/reservations/by-token/{token}").json()
+    assert vista["estado"] == "pendiente" and vista["nombre"] == "Luz" and "telefono" not in vista
+    assert api.get("/api/public/reservations/by-token/" + "x" * 32).status_code == 404
+
+    # El personal la ve pendiente y sin mesa, y la confirma.
+    login(admin, "admin")
+    r = admin.get(f"/api/staff/reservations?day={day}").json()["reservas"][0]
+    assert (r["estado"], r["mesa_id"], r["telefono"]) == ("pendiente", None, "1155550000")
+    assert unsafe(admin, "PATCH", f"/api/staff/reservations/{r['id']}", json={"status": "confirmada"}).status_code == 200
+
+    api = anonymous(admin)
+    assert api.post(f"/api/public/reservations/by-token/{token}/cancel").json()["estado"] == "cancelada"
+    assert api.post(f"/api/public/reservations/by-token/{token}/cancel").json()["estado"] == "cancelada"
+
+    assert esperar(3) == ["reserva.creada", "reserva.confirmada", "reserva.cancelada"]
+    assert avisos[0][0] == "http://n8n.local/webhook/reservas"
+    assert avisos[0][1]["origen"] == "web" and avisos[0][1]["cancelar"] == enlace and avisos[0][1]["reserva"]["nombre"] == "Luz"
+    assert avisos[2][1]["origen"] == "cliente"

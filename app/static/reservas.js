@@ -44,6 +44,7 @@ function fila(r) {
     mesa,
     h('span', { className: 'badge ' + clase }, texto),
     ...(vigente ? [
+      r.estado === 'pendiente' ? boton('Confirmar', { status: 'confirmada' }, 'btn-p') : '',
       boton('Llegó', { status: 'cumplida' }, 'btn-ok'),
       boton('No vino', { status: 'no_show' }),
       h('button', { className: 'btn btn-sm', onclick: () => editar(r) }, 'Editar'),

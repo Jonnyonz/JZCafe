@@ -7,9 +7,13 @@ Las que carga el personal nacen confirmadas.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import json
+import logging
 import re
 import secrets
+import urllib.request
 from datetime import date, datetime, time, timedelta
 from typing import Any, Literal
 
@@ -24,6 +28,46 @@ router = APIRouter(prefix="/api/staff/reservations", tags=["reservas"])
 STAFF = require_role("camarero", "admin")
 
 ACTIVE = ("pendiente", "confirmada")
+log = logging.getLogger("jzcafe.reservas")
+
+
+def token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def slots(o: Options, day: date) -> list[str]:
+    """Horas ('HH:MM') que la pagina publica ofrece para ese dia: las de los horarios del local que todavia no pasaron."""
+    now = datetime.now(LOCAL_TZ)
+    out = set()
+    for f in o.reserva_horarios:
+        if f.dia != day.weekday():
+            continue
+        at = datetime.combine(day, time.fromisoformat(f.desde), LOCAL_TZ)
+        last = datetime.combine(day, time.fromisoformat(f.hasta), LOCAL_TZ)
+        while at <= last:
+            if at > now:
+                out.add(at.strftime("%H:%M"))
+            at += timedelta(minutes=o.reserva_intervalo_min)
+    return sorted(out)
+
+
+def _send(url: str, body: bytes) -> None:
+    request = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        urllib.request.urlopen(request, timeout=5).close()
+    except Exception:
+        # El aviso es un extra: si el otro sistema no responde, la reserva ya quedo guardada igual.
+        log.warning("No se pudo enviar el aviso de reserva.", exc_info=True)
+
+
+def notify(app: Any, event: str, reserva: dict, *, source: str, cancel_path: str | None = None) -> None:
+    """Avisa a la direccion de las opciones (si hay) sin frenar la respuesta. event: creada, confirmada o cancelada."""
+    url = app.state.options.reserva_webhook_url
+    if not url:
+        return
+    payload = {"evento": "reserva." + event, "origen": source, "reserva": reserva, "cancelar": cancel_path}
+    body = json.dumps(payload, default=lambda v: v.isoformat()).encode()
+    asyncio.get_running_loop().run_in_executor(None, _send, url, body)
 PHONE = re.compile(r"^\+?[0-9]{8,15}$")
 
 SELECT = """
@@ -132,8 +176,12 @@ async def list_reservations(pool: Any, day: date, phone: str | None = None) -> l
     return [as_dict(r) for r in rows]
 
 
-async def create_reservation(conn: Any, o: Options, body: ReservationIn, *, confirmed: bool) -> dict:
-    """Dentro de una transaccion. Sin confirmar, queda 'pendiente' hasta que venza el plazo de las opciones."""
+async def create_reservation(conn: Any, o: Options, body: ReservationIn, *, confirmed: bool) -> tuple[dict, str]:
+    """Dentro de una transaccion. Sin confirmar, queda 'pendiente' hasta que venza el plazo de las opciones.
+
+    Devuelve la reserva y la ruta de su enlace de cancelacion (/r/<token>): el token no se guarda, solo su hash.
+    """
+    token = secrets.token_urlsafe(24)
     if body.day < local_today():
         raise HTTPException(status_code=400, detail="Esa fecha ya paso.")
     when = datetime.combine(body.day, body.at, LOCAL_TZ)
@@ -154,15 +202,17 @@ async def create_reservation(conn: Any, o: Options, body: ReservationIn, *, conf
         body.table_id,
         "confirmada" if confirmed else "pendiente",
         timedelta(minutes=o.reserva_espera_min),
-        # Todavia no hay enlace de cancelacion: el token se descarta y queda solo un hash unico.
-        hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
+        token_hash(token),
         body.notes.strip(),
     )
-    return as_dict(await conn.fetchrow(SELECT + " WHERE r.id = $1", new_id))
+    return as_dict(await conn.fetchrow(SELECT + " WHERE r.id = $1", new_id)), "/r/" + token
 
 
-async def change_reservation(conn: Any, o: Options, reservation_id: int, body: ReservationPatch) -> dict:
-    """Dentro de una transaccion. Cambia datos, mesa o estado; table_id en null saca la mesa asignada."""
+async def change_reservation(conn: Any, o: Options, reservation_id: int, body: ReservationPatch) -> tuple[dict, str]:
+    """Dentro de una transaccion. Cambia datos, mesa o estado; table_id en null saca la mesa asignada.
+
+    Devuelve la reserva y el estado que tenia antes.
+    """
     sent = body.model_fields_set
     await expire_holds(conn)
     row = await conn.fetchrow("SELECT * FROM reservations WHERE id = $1 FOR UPDATE", reservation_id)
@@ -189,7 +239,13 @@ async def change_reservation(conn: Any, o: Options, reservation_id: int, body: R
         body.notes.strip() if body.notes is not None else row["notes"],
         status,
     )
-    return as_dict(await conn.fetchrow(SELECT + " WHERE r.id = $1", reservation_id))
+    return as_dict(await conn.fetchrow(SELECT + " WHERE r.id = $1", reservation_id)), row["status"]
+
+
+def notify_change(app: Any, reserva: dict, before: str, *, source: str) -> None:
+    """Avisa solo si la reserva paso a confirmada o a cancelada."""
+    if reserva["estado"] != before and reserva["estado"] in ("confirmada", "cancelada"):
+        notify(app, reserva["estado"], reserva, source=source)
 
 
 @router.get("")
@@ -203,7 +259,8 @@ async def agenda(request: Request, day: date | None = None, user: dict = Depends
 async def create(body: ReservationIn, request: Request, user: dict = Depends(STAFF)) -> dict:
     async with request.app.state.pool.acquire() as conn:
         async with conn.transaction():
-            created = await create_reservation(conn, opts(request), body, confirmed=True)
+            created, cancel_path = await create_reservation(conn, opts(request), body, confirmed=True)
+    notify(request.app, "creada", created, source="personal", cancel_path=cancel_path)
     return {"id": created["id"]}
 
 
@@ -211,5 +268,6 @@ async def create(body: ReservationIn, request: Request, user: dict = Depends(STA
 async def update(reservation_id: int, body: ReservationPatch, request: Request, user: dict = Depends(STAFF)) -> dict:
     async with request.app.state.pool.acquire() as conn:
         async with conn.transaction():
-            await change_reservation(conn, opts(request), reservation_id, body)
+            changed, before = await change_reservation(conn, opts(request), reservation_id, body)
+    notify_change(request.app, changed, before, source="personal")
     return {"ok": True}

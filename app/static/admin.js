@@ -227,6 +227,12 @@ async function verApi() {
 function listaEditable(id, columnas, textoAgregar) {
   const filas = h('div', {});
   const campo = ([clave, etiqueta, attrs], valor) => {
+    if (attrs.opciones) { // lista desplegable: el valor es la posicion de la opcion
+      const sel = h('select', {}, ...attrs.opciones.map((texto, i) => h('option', { value: i, selected: i === (valor ?? 0) }, texto)));
+      sel.dataset.clave = clave;
+      sel.setAttribute('aria-label', etiqueta);
+      return sel;
+    }
     const input = h('input', { ...attrs, ...(attrs.type === 'checkbox' ? { checked: !!valor } : { value: valor ?? '' }) });
     input.dataset.clave = clave;
     if (attrs.type === 'checkbox') return h('label', { className: 'tilde' }, input, etiqueta);
@@ -242,8 +248,8 @@ function listaEditable(id, columnas, textoAgregar) {
   $(id).replaceChildren(filas, h('button', { className: 'btn btn-sm', type: 'button', onclick: () => agregar() }, textoAgregar));
   return {
     poner: items => { filas.replaceChildren(); items.forEach(agregar); },
-    valores: () => [...filas.children].map(f => Object.fromEntries([...f.querySelectorAll('input')].map(i =>
-      [i.dataset.clave, i.type === 'checkbox' ? i.checked : i.type === 'number' ? Number(i.value) : i.value.trim()]))),
+    valores: () => [...filas.children].map(f => Object.fromEntries([...f.querySelectorAll('input, select')].map(i =>
+      [i.dataset.clave, i.type === 'checkbox' ? i.checked : i.type === 'number' || i.tagName === 'SELECT' ? Number(i.value) : i.value.trim()]))),
   };
 }
 const NOMBRE = { required: true, maxLength: 30 };
@@ -252,7 +258,10 @@ const cDietas = listaEditable('c-dietas', [['nombre', 'Restricción', NOMBRE], [
 const cDescuentos = listaEditable('c-descuentos', [
   ['dias', 'Faltan hasta (días)', { type: 'number', min: 0, max: 365, required: true }],
   ['pct', 'Descuento (%)', { type: 'number', min: 0, max: 100, required: true }]], 'Agregar escalón');
-const NUMEROS = ['max_cantidad', 'max_lineas', 'cocina_aviso_min', 'cocina_demora_min', 'reserva_turno_min',
+const cHorarios = listaEditable('c-horarios', [
+  ['dia', 'Día', { opciones: ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'] }],
+  ['desde', 'Desde', { type: 'time', required: true }], ['hasta', 'Hasta', { type: 'time', required: true }]], 'Agregar horario');
+const NUMEROS = ['reserva_intervalo_min', 'reserva_max_personas', 'reserva_dias_adelante', 'max_cantidad', 'max_lineas', 'cocina_aviso_min', 'cocina_demora_min', 'reserva_turno_min',
   'reserva_aviso_min', 'reserva_espera_min', 'vencimiento_aviso_dias'];
 
 async function verConfig() {
@@ -262,6 +271,11 @@ async function verConfig() {
   cMedios.poner(o.medios_de_pago.map(nombre => ({ nombre })));
   cDietas.poner(o.dietas);
   cDescuentos.poner(o.descuentos_vencimiento);
+  cHorarios.poner(o.reserva_horarios);
+  f.reserva_online.checked = o.reserva_online;
+  f.reserva_webhook_url.value = o.reserva_webhook_url;
+  $('c-enlace').href = '/reservar.html';
+  $('c-enlace').textContent = location.origin + '/reservar.html';
 }
 
 $('f-config').onsubmit = e => {
@@ -276,6 +290,9 @@ $('f-config').onsubmit = e => {
       medios_de_pago: cMedios.valores().map(m => m.nombre),
       dietas: cDietas.valores(),
       descuentos_vencimiento: cDescuentos.valores(),
+      reserva_horarios: cHorarios.valores(),
+      reserva_online: f.reserva_online.checked,
+      reserva_webhook_url: f.reserva_webhook_url.value.trim(),
     }, 'PUT');
     usarConfig(guardado);
     $('config-ok').hidden = false;
