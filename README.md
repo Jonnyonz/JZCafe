@@ -102,10 +102,10 @@ En producción se instala con uno de los instaladores (ver *Instalación en un s
 | `/camarero.html` | camarero, admin | Mesas, pedido, anular, entregar, cerrar y ticket |
 | `/cocina.html` | cocina, admin | Comandas pendientes, marcar lista |
 | `/reservas.html` | camarero, admin | Agenda de reservas por día: alta, mesa, llegó, no vino, cancelar |
-
-**Configuración del local.** Lo que cambia de un lugar a otro (nombre, moneda, medios de pago, restricciones alimentarias, tiempos de cocina y de reservas, límites de pedido, avisos de vencimiento) se edita en Administración, pestaña *Configuración*, y se guarda en la base. La zona horaria va en `TIMEZONE` del `.env`.
 | `/admin.html` | admin | Menú, recetas, fotos, stock, mesas (QR), usuarios y reportes |
 | `/m/<token>` | cliente | Menú de la mesa, pedido y su estado. Es la dirección que lleva el QR |
+
+**Configuración del local.** Lo que cambia de un lugar a otro (nombre, moneda, medios de pago, restricciones alimentarias, tiempos de cocina y de reservas, límites de pedido, avisos de vencimiento) se edita en Administración, pestaña *Configuración*, y se guarda en la base. La zona horaria va en `TIMEZONE` del `.env`.
 
 **Aspecto.** Usa el sistema visual de la Suite (`/jz/suite.css`): barra lateral con la navegación del rol y tema claro u oscuro, que sigue al del equipo y se cambia desde la barra lateral.
 
