@@ -9,7 +9,7 @@ Sistema para cafeterías y bares, parte de la **JZTech Suite**:
 - **Reportes** de productos más vendidos.
 - **Panel de administración** para menú, recetas, stock, mesas, usuarios y reportes.
 
-Pendiente para el MVP: interfaz web (HTML + JavaScript, sobre `suite.css`), carga de fotos de productos, comandas por LAN a la impresora de cocina y cola offline en el dispositivo del camarero. Ver la sección *Estado*.
+La interfaz web viene incluida (HTML + JavaScript sobre `suite.css`, sin frameworks). Ver la sección *Pantallas*. Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md).
 
 Licencia: **GNU AGPLv3**, ver [LICENSE](LICENSE).
 
@@ -58,6 +58,22 @@ uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000
 
 En producción va detrás de un proxy con HTTPS (por ejemplo, Caddy o un túnel de Cloudflare). Configurar `TRUSTED_PROXIES` con la IP del proxy; si no, el límite de intentos se aplicaría a la IP del proxy y no a la del cliente.
 
+## Pantallas
+
+| Dirección | Quién | Qué hace |
+|---|---|---|
+| `/` | todos | Login e inicio con las pantallas del rol |
+| `/camarero.html` | camarero, admin | Mesas, pedido, anular, entregar, cerrar y ticket |
+| `/cocina.html` | cocina, admin | Comandas pendientes, marcar lista |
+| `/admin.html` | admin | Menú, recetas, fotos, stock, mesas (QR), usuarios y reportes |
+| `/m/<token>` | cliente | Menú de la mesa, pedido y su estado. Es la dirección que lleva el QR |
+
+**Sin conexión.** El camarero puede seguir tomando pedidos si se corta la red: quedan guardados en su equipo y se mandan solos, en orden, cuando vuelve. Para que la pantalla también *abra* sin red hace falta HTTPS (el service worker no funciona por HTTP, salvo en `localhost`). Anular, entregar y cerrar cuentas necesitan conexión. Si el camarero cierra sesión con pedidos en cola, esos pedidos quedan en el equipo hasta que alguien vuelva a ingresar.
+
+**Impresora de cocina.** Con `KITCHEN_PRINTER=host:puerto` cada comanda sale además por una impresora térmica de red (ESC/POS, normalmente puerto 9100). El servidor tiene que llegar a la impresora por la red: sirve cuando JZCafe corre en el local. La pantalla de cocina muestra siempre lo mismo, así que si la impresora está apagada o sin papel el pedido no se pierde.
+
+**Fotos.** Se suben desde Administración, de a una por producto: JPG, PNG o WebP de hasta 2 MB. Quedan en `PHOTOS_DIR` (por defecto `data/fotos`), que hay que incluir en los respaldos.
+
 ## Pruebas
 
 ```bash
@@ -93,7 +109,9 @@ app/
   domain.py        lógica pura: FEFO, totales, sugerencias de descuento
   services.py      operaciones de varias tablas (stock, pedidos, cierre)
   auth.py          sesión, CSRF y roles
-  security.py      tokens de mesa y límites de intentos
+  security.py      tokens de mesa, tipo de imagen y límites de intentos
+  printing.py      comanda de cocina por impresora de red
+  static/          interfaz web (una página y un módulo JS por pantalla)
   main.py          fábrica de la aplicación
   routers/         rutas: auth, public (QR), staff (mesa), kitchen, admin
 migrations/        esquema SQL versionado
@@ -112,14 +130,15 @@ Hecho:
 - Administración de productos, recetas, insumos, lotes, mermas, mesas y usuarios.
 - Reportes de productos más vendidos y de vencimientos con descuento sugerido.
 
+- Interfaz web para cliente, camarero, cocina y administración.
+- Fotos de productos, comandas a impresora de cocina por red y cola sin conexión del camarero.
+- Ticket de cierre (no es factura).
+
 Pendiente:
 
-- Interfaz web para cliente, camarero, cocina y administración.
-- Carga de fotos de productos.
-- Comandas a impresora de cocina por LAN.
-- Cola offline en el dispositivo del camarero.
-- Reservas con confirmación por WhatsApp (segunda etapa).
+- Reservas con confirmación por WhatsApp (segunda etapa). Está creado solo el modelo: tabla `reservations`.
 - Facturación electrónica (segunda etapa, con JZBill).
+- Instaladores (Docker y nativo) como el resto de la Suite.
 
 ## Licencia
 

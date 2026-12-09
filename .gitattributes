@@ -1,0 +1,6 @@
+# Finales de linea LF en el repo: los scripts y el .env corren en Linux y con CRLF fallan.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary
