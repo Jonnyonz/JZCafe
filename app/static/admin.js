@@ -1,4 +1,4 @@
-import { $, h, api, iniciar, hacer, plata } from './comun.js';
+import { $, h, api, iniciar, hacer, plata, SECCIONES } from './comun.js';
 
 const adm = (ruta, cuerpo, metodo = 'POST') => api('/admin' + ruta, metodo, cuerpo);
 const leer = ruta => api('/admin' + ruta);
@@ -225,7 +225,9 @@ function mostrar(cual) {
   $('clave-nueva').hidden = true;
   return hacer(cargar);
 }
-for (const b of $('tabs').children) b.onclick = () => mostrar(b.dataset.tab);
+for (const b of $('tabs').children) b.onclick = () => { location.hash = b.dataset.tab; };
+const deLaDireccion = () => mostrar(SECCIONES.some(([id]) => '#' + id === location.hash) ? location.hash.slice(1) : 'menu');
+addEventListener('hashchange', deLaDireccion);
 
 alEnviar('f-categoria', d => adm('/categories', { name: d.name, position: Number(d.position) }));
 alEnviar('f-producto', d => adm('/products', {
@@ -248,4 +250,4 @@ $('qr-imprimir').onclick = () => print();
 $('qr-cerrar').onclick = () => { $('qr').hidden = true; };
 
 await iniciar(['admin']);
-await mostrar('menu');
+await deLaDireccion();

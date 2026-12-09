@@ -21,6 +21,7 @@ def test_paginas_se_sirven_sin_sesion_y_con_csp():
 
 def test_scripts_se_revalidan():
     client = TestClient(create_app(Settings(database_url="postgresql://no-usado/x", secret_key="k" * 40)))
+    assert client.get("/tema.js").status_code == 200
     r = client.get("/index.js")
     assert r.headers["cache-control"] == "no-cache"
     assert client.get("/index.js", headers={"If-None-Match": r.headers["etag"]}).status_code == 304

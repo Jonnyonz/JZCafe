@@ -58,13 +58,109 @@ export async function sesion() {
   }
 }
 
-export const PANTALLAS = [
-  { href: '/camarero.html', nombre: 'Mesas', roles: ['camarero', 'admin'] },
-  { href: '/cocina.html', nombre: 'Cocina', roles: ['cocina', 'admin'] },
-  { href: '/admin.html', nombre: 'Administración', roles: ['admin'] },
-];
+// Iconos: solo SVG de trazo, armados con el DOM (la politica de contenido no deja nada inline).
+const ICONOS = {
+  inicio: 'M3 11l9-8 9 8M5 10v10h14V10',
+  mesas: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  cocina: 'M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z',
+  menu: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M9 8h6',
+  stock: 'M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8',
+  qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2',
+  usuarios: 'M16 20v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM21 20v-1a4 4 0 0 0-3-3.9M15.5 4.2a3.5 3.5 0 0 1 0 6.6',
+  reportes: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  api: 'M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14',
+  claro: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  oscuro: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
+  salir: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
+  lista: 'M4 6h16M4 12h16M4 18h16',
+  volver: 'M19 12H5M11 6l-6 6 6 6',
+  taza: 'M5 8h12v5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM17 9h1.5a2.5 2.5 0 0 1 0 5H17M8 2v3M12 2v3M4 21h14',
+};
+const SVG = 'http://www.w3.org/2000/svg';
+export function icono(nombre) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'ico');
+  svg.setAttribute('aria-hidden', 'true');
+  const trazo = document.createElementNS(SVG, 'path');
+  trazo.setAttribute('d', ICONOS[nombre]);
+  svg.append(trazo);
+  return svg;
+}
 
-// Arranque de una pantalla interna: exige uno de los roles, arma Salir, Volver y Esc.
+export const PANTALLAS = [
+  { href: '/camarero.html', nombre: 'Mesas', icono: 'mesas', detalle: 'Tomar pedidos y cerrar cuentas', roles: ['camarero', 'admin'] },
+  { href: '/cocina.html', nombre: 'Cocina', icono: 'cocina', detalle: 'Comandas pendientes', roles: ['cocina', 'admin'] },
+  { href: '/admin.html', nombre: 'Administración', icono: 'menu', detalle: 'Menú, stock, mesas, usuarios y reportes', roles: ['admin'] },
+];
+// Secciones de administracion: cada una es una pestaña de admin.html, que se elige con la parte #... de la direccion.
+export const SECCIONES = [
+  ['menu', 'Menú', 'menu'], ['stock', 'Stock', 'stock'], ['mesas', 'Mesas y QR', 'qr'],
+  ['usuarios', 'Usuarios', 'usuarios'], ['reportes', 'Reportes', 'reportes'], ['api', 'API', 'api'],
+];
+const ROLES = { admin: 'Administrador', camarero: 'Camarero', cocina: 'Cocina' };
+
+async function salir() {
+  await api('/auth/logout', 'POST').catch(() => {});
+  // Lo que guardo el service worker (sw.js) era de esta sesion: no queda para el proximo que use el equipo.
+  await window.caches?.delete('jzcafe-v1');
+  location.replace('/');
+}
+
+// Marco de la Suite: barra lateral oscura con la navegacion del rol, usuario, tema y cierre de sesion.
+// En el celular la barra lateral es un cajon que abre el boton de menu del encabezado.
+export function marco(yo) {
+  const enlace = (href, nombre, ico) => h('a', { className: 'item', href }, icono(ico), nombre);
+  const nav = [h('p', { className: 'grupo' }, 'Operación'), enlace('/', 'Inicio', 'inicio'),
+    ...PANTALLAS.filter(p => p.roles.includes(yo.rol) && p.href !== '/admin.html').map(p => enlace(p.href, p.nombre, p.icono))];
+  if (yo.rol === 'admin') {
+    nav.push(h('p', { className: 'grupo' }, 'Administración'),
+      ...SECCIONES.map(([id, nombre, ico]) => enlace('/admin.html#' + id, nombre, ico)));
+  }
+  const tema = h('button', { className: 'item', type: 'button' });
+  const pintarTema = () => {
+    const oscuro = document.documentElement.dataset.theme === 'dark';
+    tema.replaceChildren(icono(oscuro ? 'claro' : 'oscuro'), oscuro ? 'Tema claro' : 'Tema oscuro');
+  };
+  tema.onclick = () => {
+    const nuevo = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = nuevo;
+    localStorage.setItem('jz_theme', nuevo);
+    pintarTema();
+  };
+  pintarTema();
+  const cerrar = () => document.body.classList.remove('menu-abierto');
+  const lateral = h('aside', { className: 'lateral' },
+    h('div', { className: 'marca' },
+      h('span', { className: 'logo' }, icono('taza')),
+      h('div', {}, h('strong', {}, 'JZCafe'), h('span', {}, 'Cafetería'))),
+    h('nav', {}, ...nav),
+    h('div', { className: 'lateral-pie' },
+      h('div', { className: 'usuario' },
+        h('span', { className: 'avatar' }, yo.usuario.slice(0, 2)),
+        h('div', {}, h('strong', {}, yo.usuario), h('span', { className: 'mono' }, ROLES[yo.rol]))),
+      tema,
+      h('button', { className: 'item', type: 'button', onclick: salir }, icono('salir'), 'Cerrar sesión')));
+  lateral.setAttribute('aria-label', 'Navegación');
+  const activo = () => {
+    const aca = location.pathname + (location.pathname === '/admin.html' ? (location.hash || '#menu') : '');
+    for (const a of lateral.querySelectorAll('a.item')) {
+      const destino = new URL(a.href);
+      a.classList.toggle('activo', destino.pathname + destino.hash === aca
+        || (location.pathname === '/ticket.html' && destino.pathname === '/camarero.html'));
+    }
+    cerrar();
+  };
+  activo();
+  addEventListener('hashchange', activo);
+  const boton = h('button', { className: 'menu-btn', type: 'button', onclick: () => document.body.classList.add('menu-abierto') }, icono('lista'));
+  boton.setAttribute('aria-label', 'Abrir el menú');
+  document.querySelector('.barra').prepend(boton);
+  document.body.prepend(lateral, h('div', { className: 'velo', onclick: cerrar }));
+  document.body.classList.add('con-lateral');
+}
+
+// Arranque de una pantalla interna: exige uno de los roles, arma el marco, Volver y Esc.
 // `volver` devuelve true si resolvio la vuelta adentro de la pantalla; si no, se va al inicio.
 export async function iniciar(roles, volver = () => false) {
   const yo = await sesion();
@@ -72,18 +168,18 @@ export async function iniciar(roles, volver = () => false) {
     location.replace('/');
     return new Promise(() => {});
   }
-  $('quien').textContent = yo.usuario;
-  $('salir').onclick = async () => {
-    await api('/auth/logout', 'POST').catch(() => {});
-    // Lo que guardo el service worker (sw.js) era de esta sesion: no queda para el proximo que use el equipo.
-    await window.caches?.delete('jzcafe-v1');
-    location.replace('/');
-  };
+  marco(yo);
   const atras = () => { if (!volver()) location.href = '/'; };
-  document.querySelector('.volver').onclick = e => { e.preventDefault(); atras(); };
+  const enlace = document.querySelector('.volver');
+  enlace.replaceChildren(icono('volver'), h('span', {}, 'Volver'));
+  enlace.setAttribute('aria-label', 'Volver');
+  enlace.onclick = e => { e.preventDefault(); atras(); };
   document.addEventListener('keydown', e => {
-    // Un dialogo abierto se cierra solo con Esc: ahi no se navega.
-    if (e.key === 'Escape' && !document.querySelector('dialog[open]')) atras();
+    if (e.key !== 'Escape') return;
+    // Un dialogo abierto se cierra solo con Esc; con el cajon del menu abierto, Esc lo cierra. En ninguno se navega.
+    if (document.querySelector('dialog[open]')) return;
+    if (document.body.classList.contains('menu-abierto')) document.body.classList.remove('menu-abierto');
+    else atras();
   });
   return yo;
 }

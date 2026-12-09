@@ -1,18 +1,39 @@
-import { $, h, api, sesion, PANTALLAS } from './comun.js';
+import { $, h, api, sesion, marco, icono, PANTALLAS } from './comun.js';
 
 const permitidas = rol => PANTALLAS.filter(p => p.roles.includes(rol));
 
+// Numeros del momento, segun lo que el rol puede ver. Si alguno falla, simplemente no se muestra.
+async function indicadores(rol) {
+  const kpi = (titulo, valor, detalle) => h('div', { className: 'kpi' },
+    h('span', { className: 'cap' }, titulo), h('strong', {}, String(valor)), h('span', { className: 'muted' }, detalle));
+  const pedir = ruta => api(ruta).catch(() => null);
+  const [mesas, cocina, vencen] = await Promise.all([
+    rol === 'cocina' ? null : pedir('/staff/tables'),
+    rol === 'camarero' ? null : pedir('/kitchen/items'),
+    rol === 'admin' ? pedir('/admin/reports/expiring?days=7') : null,
+  ]);
+  const tarjetas = [];
+  if (mesas) {
+    const abiertas = mesas.filter(m => m.pedido).length;
+    tarjetas.push(kpi('Mesas con cuenta abierta', abiertas, `de ${mesas.length} mesas`));
+  }
+  if (cocina) {
+    const espera = cocina.length ? Math.round((Date.now() - new Date(cocina[0].enviado)) / 60000) : 0;
+    tarjetas.push(kpi('En cocina', cocina.length, cocina.length ? `el más viejo espera hace ${espera} min` : 'nada pendiente'));
+  }
+  if (vencen) tarjetas.push(kpi('Lotes por vencer', vencen.length, 'en los próximos 7 días'));
+  $('kpis').replaceChildren(...tarjetas);
+  $('kpis').hidden = !tarjetas.length;
+}
+
 const yo = await sesion();
 if (yo) {
-  $('quien').textContent = yo.usuario;
-  $('pantallas').replaceChildren(
-    ...permitidas(yo.rol).map(p => h('a', { className: 'celda', href: p.href }, h('strong', {}, p.nombre))),
-  );
-  $('salir').onclick = async () => {
-    await api('/auth/logout', 'POST').catch(() => {});
-    location.reload();
-  };
   $('inicio').hidden = false;
+  marco(yo);
+  $('saludo').textContent = 'Hola, ' + yo.usuario;
+  $('pantallas').replaceChildren(...permitidas(yo.rol).map(p => h('a', { className: 'celda', href: p.href },
+    icono(p.icono), h('strong', {}, p.nombre), h('span', { className: 'muted' }, p.detalle))));
+  indicadores(yo.rol);
 } else if ((await api('/setup').catch(() => ({}))).pendiente) {
   // Instalacion nueva: sin usuarios no hay con quien ingresar.
   $('configuracion').hidden = false;

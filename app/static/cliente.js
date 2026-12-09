@@ -44,7 +44,7 @@ function producto(p) {
       h('strong', {}, p.nombre),
       p.descripcion ? h('span', { className: 'muted desc' }, p.descripcion) : '',
       h('span', { className: 'mono' }, plata(p.precio_centavos))),
-    boton('−', -1, 'Quitar'), cantidad, boton('+', 1, 'Agregar'),
+    h('span', { className: 'pasos' }, boton('−', -1, 'Quitar'), cantidad, boton('+', 1, 'Agregar')),
     nota);
 }
 

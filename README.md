@@ -104,6 +104,8 @@ En producción se instala con uno de los instaladores (ver *Instalación en un s
 | `/admin.html` | admin | Menú, recetas, fotos, stock, mesas (QR), usuarios y reportes |
 | `/m/<token>` | cliente | Menú de la mesa, pedido y su estado. Es la dirección que lleva el QR |
 
+**Aspecto.** Usa el sistema visual de la Suite (`/jz/suite.css`): barra lateral con la navegación del rol y tema claro u oscuro, que sigue al del equipo y se cambia desde la barra lateral.
+
 **Sin conexión.** El camarero puede seguir tomando pedidos si se corta la red: quedan guardados en su equipo y se mandan solos, en orden, cuando vuelve. Para que la pantalla también *abra* sin red hace falta HTTPS (el service worker no funciona por HTTP, salvo en `localhost`). Anular, entregar y cerrar cuentas necesitan conexión. Si el camarero cierra sesión con pedidos en cola, esos pedidos quedan en el equipo hasta que alguien vuelva a ingresar.
 
 **Impresora de cocina.** Con `KITCHEN_PRINTER=host:puerto` cada comanda sale además por una impresora térmica de red (ESC/POS, normalmente puerto 9100). El servidor tiene que llegar a la impresora por la red: sirve cuando JZCafe corre en el local. La pantalla de cocina muestra siempre lo mismo, así que si la impresora está apagada o sin papel el pedido no se pierde.

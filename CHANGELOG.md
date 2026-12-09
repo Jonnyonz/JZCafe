@@ -1,5 +1,23 @@
 # Cambios
 
+## 0.4.0 — 2026-12-09
+
+Rediseño de toda la interfaz con el sistema visual de la Suite (el de JZPass y Tracker360). No cambia el servidor.
+
+- **Marco común**: barra lateral oscura con la navegación del rol (Inicio, Mesas, Cocina y, para el administrador,
+  cada sección de Administración), el usuario, el cambio de tema y el cierre de sesión. En el celular es un
+  cajón que se abre desde el encabezado.
+- **Tema claro y oscuro**: sigue al del equipo y se puede cambiar; queda guardado en el navegador.
+- **Inicio** con los números del momento según el rol: mesas con cuenta abierta, pedidos en cocina con la espera
+  del más viejo y lotes por vencer.
+- **Camarero**: el menú a la izquierda y la cuenta fija a la derecha, con el total grande. En el celular, la
+  cuenta arriba y botones de 44 px o más.
+- **Cocina**: una tarjeta por mesa en grilla, con cuánto hace que espera (ámbar desde los 8 minutos, rojo desde 15).
+- **Administración**: pestañas subrayadas y dirección propia por sección (`/admin.html#stock`); la lista a la
+  izquierda y los formularios de alta a la derecha. Los formularios de edición se abren como panel lateral.
+- **Cliente por QR**: encabezado oscuro con la mesa, botones de cantidad redondos y barra de envío más grande.
+- Iconos solo en SVG. Sin fuentes ni scripts de terceros.
+
 ## 0.3.0 — 2026-12-09
 
 API para integraciones, con la misma forma que la del resto de la Suite.
