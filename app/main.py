@@ -19,7 +19,7 @@ from jztech_core import (
 
 from app.config import Settings, load_settings
 from app.db import create_pool, migrate
-from app.routers import admin, auth_routes, kitchen, public, staff, v1
+from app.routers import admin, auth_routes, kitchen, public, reservations, staff, v1
 from app.security import RateLimiter
 
 # Rutas sin sesion. Cualquier otra debe depender de current_user (lo verifica el test de denegar por defecto).
@@ -88,6 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_routes.router)
     app.include_router(public.router)
     app.include_router(staff.router)
+    app.include_router(reservations.router)
     app.include_router(kitchen.router)
     app.include_router(admin.router)
     app.include_router(v1.router)

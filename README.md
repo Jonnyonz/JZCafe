@@ -101,6 +101,7 @@ En producción se instala con uno de los instaladores (ver *Instalación en un s
 | `/` | todos | Login e inicio con las pantallas del rol |
 | `/camarero.html` | camarero, admin | Mesas, pedido, anular, entregar, cerrar y ticket |
 | `/cocina.html` | cocina, admin | Comandas pendientes, marcar lista |
+| `/reservas.html` | camarero, admin | Agenda de reservas por día: alta, mesa, llegó, no vino, cancelar |
 | `/admin.html` | admin | Menú, recetas, fotos, stock, mesas (QR), usuarios y reportes |
 | `/m/<token>` | cliente | Menú de la mesa, pedido y su estado. Es la dirección que lleva el QR |
 
@@ -198,7 +199,7 @@ Hecho:
 
 Pendiente:
 
-- Reservas con confirmación por WhatsApp (segunda etapa). Está creado solo el modelo: tabla `reservations`.
+- Reservas, segunda etapa: que el cliente reserve solo, confirmación y recordatorio por WhatsApp, enlace de cancelación y reservas en la API. Hoy las carga el personal desde `/reservas.html`.
 - Facturación electrónica (segunda etapa, con JZBill).
 
 ## Licencia

@@ -12,6 +12,7 @@ async function indicadores(rol) {
     rol === 'camarero' ? null : pedir('/kitchen/items'),
     rol === 'admin' ? pedir('/admin/reports/expiring?days=7') : null,
   ]);
+  const reservas = rol === 'cocina' ? null : await pedir('/staff/reservations');
   const tarjetas = [];
   if (mesas) {
     const abiertas = mesas.filter(m => m.pedido).length;
@@ -21,6 +22,11 @@ async function indicadores(rol) {
     cocina = cocina.filter(i => i.estado === 'pendiente');
     const espera = cocina.length ? Math.round((Date.now() - new Date(cocina[0].enviado)) / 60000) : 0;
     tarjetas.push(kpi('En cocina', cocina.length, cocina.length ? `el más viejo espera hace ${espera} min` : 'nada pendiente'));
+  }
+  if (reservas) {
+    const vigentes = reservas.reservas.filter(r => r.estado === 'pendiente' || r.estado === 'confirmada');
+    tarjetas.push(kpi('Reservas de hoy', vigentes.length,
+      vigentes.length ? `la próxima a las ${vigentes[0].hora}` : 'ninguna por llegar'));
   }
   if (vencen) tarjetas.push(kpi('Lotes por vencer', vencen.length, 'en los próximos 7 días'));
   $('kpis').replaceChildren(...tarjetas);
@@ -68,9 +74,9 @@ $('acceso').onsubmit = async e => {
   e.preventDefault();
   try {
     const r = await api('/auth/login', 'POST', { username: $('usuario').value.trim(), password: $('clave').value });
-    // Recien ingresado: directo a su pantalla si tiene una sola.
+    // Recien ingresado: camarero y cocina van directo a su pantalla de trabajo.
     const mias = permitidas(r.rol);
-    location.href = mias.length === 1 ? mias[0].href : '/';
+    location.href = r.rol === 'admin' ? '/' : mias[0].href;
   } catch (err) {
     $('error').textContent = err.message;
   }

@@ -101,7 +101,8 @@ async function refrescar() {
     $('mesas').replaceChildren(...mesas.map(m =>
       h('button', { className: 'celda' + (m.pedido ? ' abierta' : ''), onclick: () => abrirMesa(m) },
         h('strong', {}, m.nombre),
-        h('span', { className: 'cap' }, m.pedido ? 'Cuenta abierta' : 'Libre'))));
+        h('span', { className: 'cap' }, m.pedido ? 'Cuenta abierta' : 'Libre'),
+        m.reserva ? h('span', { className: 'badge b-wn' }, `Reservada ${m.reserva.hora} · ${m.reserva.nombre} (${m.reserva.personas})`) : '')));
     if (!mesas.length) $('mesas').replaceChildren(h('p', { className: 'muted' }, 'No hay mesas cargadas.'));
     return;
   }

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from app import services
 from app.auth import require_role
-from app.domain import MAX_ITEMS_PER_REQUEST, MAX_QTY_PER_ITEM, Diet
+from app.domain import LOCAL_TZ, MAX_ITEMS_PER_REQUEST, MAX_QTY_PER_ITEM, Diet
 from app.printing import print_kitchen
 
 router = APIRouter(prefix="/api/staff", tags=["personal"])
@@ -40,14 +40,33 @@ class CloseIn(BaseModel):
 async def list_tables(request: Request, user: dict = Depends(STAFF)) -> list[dict]:
     rows = await request.app.state.pool.fetch(
         """
-        SELECT t.id, t.name, o.id AS pedido
+        SELECT t.id, t.name, o.id AS pedido, r.reserved_for, r.customer_name, r.party_size
         FROM tables t
         LEFT JOIN orders o ON o.table_id = t.id AND o.status = 'abierta'
+        -- La proxima reserva vigente de la mesa, si cae dentro de las proximas 3 horas (o empezo hace poco).
+        LEFT JOIN LATERAL (
+            SELECT reserved_for, customer_name, party_size FROM reservations
+            WHERE table_id = t.id AND status IN ('pendiente', 'confirmada')
+              AND reserved_for BETWEEN now() - interval '30 minutes' AND now() + interval '3 hours'
+            ORDER BY reserved_for LIMIT 1
+        ) r ON true
         WHERE t.active
         ORDER BY t.name
         """
     )
-    return [{"id": r["id"], "nombre": r["name"], "pedido": r["pedido"]} for r in rows]
+    return [
+        {
+            "id": r["id"],
+            "nombre": r["name"],
+            "pedido": r["pedido"],
+            "reserva": r["reserved_for"] and {
+                "hora": r["reserved_for"].astimezone(LOCAL_TZ).strftime("%H:%M"),
+                "nombre": r["customer_name"],
+                "personas": r["party_size"],
+            },
+        }
+        for r in rows
+    ]
 
 
 @router.post("/tables/{table_id}/open")

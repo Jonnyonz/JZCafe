@@ -74,6 +74,7 @@ const ICONOS = {
   salir: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
   lista: 'M4 6h16M4 12h16M4 18h16',
   volver: 'M19 12H5M11 6l-6 6 6 6',
+  reservas: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h3',
   taza: 'M5 8h12v5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM17 9h1.5a2.5 2.5 0 0 1 0 5H17M8 2v3M12 2v3M4 21h14',
 };
 const SVG = 'http://www.w3.org/2000/svg';
@@ -91,6 +92,7 @@ export function icono(nombre) {
 export const PANTALLAS = [
   { href: '/camarero.html', nombre: 'Mesas', icono: 'mesas', detalle: 'Tomar pedidos y cerrar cuentas', roles: ['camarero', 'admin'] },
   { href: '/cocina.html', nombre: 'Cocina', icono: 'cocina', detalle: 'Comandas pendientes', roles: ['cocina', 'admin'] },
+  { href: '/reservas.html', nombre: 'Reservas', icono: 'reservas', detalle: 'Agenda del día y mesas reservadas', roles: ['camarero', 'admin'] },
   { href: '/admin.html', nombre: 'Administración', icono: 'menu', detalle: 'Menú, stock, mesas, usuarios y reportes', roles: ['admin'] },
 ];
 // Secciones de administracion: cada una es una pestaña de admin.html, que se elige con la parte #... de la direccion.

@@ -465,3 +465,45 @@ def test_kitchen_groups_by_send_and_shows_diet(admin):
 
     order = admin.get("/api/staff/tables").json()[0]["pedido"]
     assert [i["dieta"] for i in admin.get(f"/api/staff/orders/{order}").json()["items"]] == [["sin_tacc"], [], ["alergia"]]
+
+
+def test_reservations_agenda_table_clash_and_states(admin):
+    from datetime import datetime, timedelta
+
+    from app.domain import LOCAL_TZ
+
+    mesa = unsafe(admin, "POST", "/api/admin/tables", json={"name": "Mesa 1"}).json()["id"]
+    soon = datetime.now(LOCAL_TZ) + timedelta(hours=1)
+    base = {"customer_name": " Ana ", "phone": "+54 11 5555-1234", "party_size": 4,
+            "day": soon.date().isoformat(), "at": soon.strftime("%H:%M"), "table_id": mesa}
+
+    assert unsafe(admin, "POST", "/api/staff/reservations", json={**base, "phone": "123"}).status_code == 400
+    assert unsafe(admin, "POST", "/api/staff/reservations", json={**base, "day": "2020-01-01"}).status_code == 400
+    assert unsafe(admin, "POST", "/api/staff/reservations", json={**base, "table_id": 9999}).status_code == 404
+    first = unsafe(admin, "POST", "/api/staff/reservations", json=base)
+    assert first.status_code == 201, first.text
+    rid = first.json()["id"]
+
+    # La misma mesa dentro del turno no se puede reservar dos veces; sin mesa, si.
+    assert unsafe(admin, "POST", "/api/staff/reservations", json=base).status_code == 409
+    other = unsafe(admin, "POST", "/api/staff/reservations", json={**base, "table_id": None}).json()["id"]
+    assert unsafe(admin, "PATCH", f"/api/staff/reservations/{other}", json={"table_id": mesa}).status_code == 409
+
+    agenda = admin.get(f"/api/staff/reservations?day={base['day']}").json()
+    assert agenda["dia"] == base["day"]
+    assert [(r["nombre"], r["telefono"], r["hora"], r["mesa"], r["estado"]) for r in agenda["reservas"]] == [
+        ("Ana", "+541155551234", base["at"], "Mesa 1", "confirmada"), ("Ana", "+541155551234", base["at"], None, "confirmada")]
+
+    # La pantalla de mesas avisa la reserva que se viene.
+    assert admin.get("/api/staff/tables").json()[0]["reserva"] == {"hora": base["at"], "nombre": "Ana", "personas": 4}
+
+    # Cancelada, la mesa queda libre para la otra reserva.
+    assert unsafe(admin, "PATCH", f"/api/staff/reservations/{rid}", json={"status": "cancelada"}).status_code == 200
+    assert unsafe(admin, "PATCH", f"/api/staff/reservations/{other}", json={"table_id": mesa, "party_size": 2}).status_code == 200
+    assert unsafe(admin, "PATCH", f"/api/staff/reservations/{rid}", json={"status": "confirmada"}).status_code == 409
+    assert unsafe(admin, "PATCH", f"/api/staff/reservations/{other}", json={"status": "cumplida"}).status_code == 200
+    assert admin.get("/api/staff/tables").json()[0]["reserva"] is None
+    assert unsafe(admin, "PATCH", "/api/staff/reservations/9999", json={"status": "cumplida"}).status_code == 404
+
+    new_user(admin, "cocinero", "cocina")
+    assert as_user(admin, "cocinero").get("/api/staff/reservations").status_code == 403

@@ -1,5 +1,19 @@
 # Cambios
 
+## 0.6.0 — 2026-12-09
+
+Reservas, primera etapa: la agenda la carga y la maneja el personal. No trae migración (la tabla existía desde la 0.1.0).
+
+- **Pantalla Reservas** (camarero y administrador): agenda por día con hora, nombre, personas, teléfono, notas y mesa.
+  Se da de alta, se edita, se le asigna o cambia la mesa y se marca **Llegó**, **No vino** o **Cancelar** (y se puede reabrir).
+- **Una mesa no se reserva dos veces en el mismo turno**: dos reservas vigentes de la misma mesa tienen que estar a
+  90 minutos o más. La reserva también puede quedar sin mesa y asignarse después.
+- **Aviso en Mesas**: la mesa con una reserva dentro de las próximas 3 horas muestra la hora, el nombre y las personas.
+- **Inicio**: contador de reservas de hoy con la hora de la próxima.
+- Al ingresar, el camarero sigue yendo directo a Mesas.
+
+Todavía no hay reserva hecha por el cliente, confirmación por WhatsApp ni reservas en la API: quedan para la etapa siguiente.
+
 ## 0.5.1 — 2026-12-09
 
 - **Restricción para todo el pedido**: en el menú del QR y en la cuenta del camarero hay un bloque para marcar

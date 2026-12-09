@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reservas · JZCafe</title>
+<script src="/tema.js"></script>
+<link rel="stylesheet" href="/jz/suite.css">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<header class="barra">
+  <a class="volver" href="/">Volver</a>
+  <strong>Reservas</strong>
+</header>
+
+<main>
+  <p id="error" class="error" role="alert"></p>
+  <section class="dos-col">
+    <div>
+      <div class="acciones dia">
+        <button class="btn" id="antes" type="button" aria-label="Día anterior">‹</button>
+        <input id="dia" type="date" aria-label="Día">
+        <button class="btn" id="despues" type="button" aria-label="Día siguiente">›</button>
+        <button class="btn" id="hoy" type="button">Hoy</button>
+        <span class="hueco"></span>
+        <span id="resumen" class="muted"></span>
+      </div>
+      <div id="reservas" class="tarjeta"></div>
+    </div>
+    <form id="f-reserva" class="tarjeta col-cuenta formulario">
+      <h2 id="f-titulo">Nueva reserva</h2>
+      <label>Nombre <input name="customer_name" required maxlength="120" autocomplete="off"></label>
+      <label>Teléfono (WhatsApp) <input name="phone" type="tel" required maxlength="30" placeholder="+54 11 5555 1234" autocomplete="off"></label>
+      <div class="par">
+        <label>Personas <input name="party_size" type="number" min="1" max="50" value="2" required inputmode="numeric"></label>
+        <label>Día <input name="day" type="date" required></label>
+      </div>
+      <div class="par">
+        <label>Hora <input name="at" type="time" required></label>
+        <label>Mesa <select name="table_id"></select></label>
+      </div>
+      <label>Notas <input name="notes" maxlength="300" placeholder="Cumpleaños, silla alta, alergias…"></label>
+      <div class="acciones">
+        <button class="btn btn-p" id="guardar">Guardar reserva</button>
+        <button class="btn" id="dejar" type="button" hidden>Dejar de editar</button>
+      </div>
+    </form>
+  </section>
+</main>
+
+<script type="module" src="/reservas.js"></script>
+</body>
+</html>
