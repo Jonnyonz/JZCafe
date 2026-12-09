@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from jztech_core import (
     SecurityHeadersMiddleware,
@@ -29,6 +30,7 @@ PUBLIC_PATHS = [
     "/api/public/tables/{token}/orders",
     "/api/public/tables/{token}/order",
     "/jz/suite.css",
+    "/m/{token}",
 ]
 
 
@@ -74,6 +76,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(admin.router)
 
     # Interfaz web: solo archivos estaticos, sin datos. Va al final para no tapar /api.
-    app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="static")
+    static = Path(__file__).parent / "static"
+
+    @app.get("/m/{token}", include_in_schema=False)
+    async def pagina_mesa(token: str) -> FileResponse:
+        # La misma pagina para cualquier token: la mesa la valida la API publica.
+        return FileResponse(static / "cliente.html", headers={"Cache-Control": "no-store"})
+
+    app.mount("/", StaticFiles(directory=static, html=True), name="static")
 
     return app

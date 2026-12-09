@@ -28,6 +28,16 @@ input, select { display: block; width: 100%; margin-top: 4px; padding: 10px; fon
 .par label { flex: 1; }
 .par label:first-child { flex: 0 0 90px; }
 
+/* Cliente por QR */
+.con-pie main { padding-bottom: 90px; }
+.pie { position: fixed; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--sf); border-top: 1px solid var(--ln); }
+.pie .btn { padding: 12px 20px; }
+.paso { width: 40px; height: 40px; padding: 0; font-size: 20px; }
+.fila .nombre > * { display: block; }
+.fila .desc { font-size: 13px; }
+.fila > input { flex-basis: 100%; margin-top: 0; }
+.fila .cantidad { text-align: center; }
+
 .comanda { margin-bottom: 12px; }
 .comanda h2 { margin-top: 0; color: var(--tp); font-size: 18px; }
 .cantidad { font-family: var(--m); font-weight: 700; min-width: 34px; }

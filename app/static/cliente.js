@@ -1,0 +1,114 @@
+// Pantalla del cliente: /m/<token del QR>. Sin sesion: el token identifica la mesa.
+import { $, h, api, hacer, plata } from './comun.js';
+
+const base = '/public/tables/' + encodeURIComponent(location.pathname.split('/')[2] ?? '');
+const ESTADOS = { pendiente: ['En preparación', 'b-wn'], lista: ['Lista', 'b-ok'], entregada: ['Entregada', 'b-in'] };
+const MAX_CANTIDAD = 20, MAX_ITEMS = 20; // los mismos limites que valida el servidor
+
+// crypto.randomUUID solo existe en HTTPS; en la red local por HTTP se arma con getRandomValues.
+function uuid() {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const x = [...b].map(n => n.toString(16).padStart(2, '0')).join('');
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
+}
+
+let categorias = [];
+// id de producto -> { uid, cantidad, precio, nota }. El uid viaja como client_item_id:
+// si el envio se corta y se reintenta, el servidor no duplica el item.
+const carro = new Map();
+
+function pie() {
+  let total = 0;
+  for (const c of carro.values()) total += c.cantidad * c.precio;
+  $('total').textContent = plata(total);
+  $('pie').hidden = carro.size === 0;
+}
+
+function producto(p) {
+  const cantidad = h('span', { className: 'cantidad' }, '0');
+  const nota = h('input', { maxLength: 200, placeholder: 'Aclaración (opcional)', hidden: true });
+  nota.setAttribute('aria-label', 'Aclaración para ' + p.nombre);
+  const cambiar = delta => {
+    const n = Math.max(0, Math.min(MAX_CANTIDAD, (carro.get(p.id)?.cantidad ?? 0) + delta));
+    if (n && !carro.has(p.id) && carro.size >= MAX_ITEMS) {
+      $('error').textContent = `Hasta ${MAX_ITEMS} productos distintos por pedido.`;
+      return;
+    }
+    if (n) carro.set(p.id, { uid: carro.get(p.id)?.uid ?? uuid(), cantidad: n, precio: p.precio_centavos, nota });
+    else carro.delete(p.id);
+    cantidad.textContent = n;
+    nota.hidden = !n;
+    pie();
+  };
+  const boton = (texto, delta, nombre) => {
+    const b = h('button', { className: 'btn paso', onclick: () => cambiar(delta) }, texto);
+    b.setAttribute('aria-label', `${nombre} ${p.nombre}`);
+    return b;
+  };
+  return h('div', { className: 'fila' },
+    h('span', { className: 'nombre' },
+      h('strong', {}, p.nombre),
+      p.descripcion ? h('span', { className: 'muted desc' }, p.descripcion) : '',
+      h('span', { className: 'mono' }, plata(p.precio_centavos))),
+    boton('−', -1, 'Quitar'), cantidad, boton('+', 1, 'Agregar'),
+    nota);
+}
+
+function pintarMenu() {
+  carro.clear();
+  $('menu').replaceChildren(...categorias.flatMap(c =>
+    [h('h2', {}, c.nombre), h('div', { className: 'tarjeta' }, ...c.productos.map(producto))]));
+  pie();
+}
+
+let pintado = '';
+async function verEstado() {
+  const { items } = await api(base + '/order');
+  const huella = JSON.stringify(items);
+  if (huella === pintado) return;
+  pintado = huella;
+  $('pedido').hidden = !items.length;
+  $('estado').replaceChildren(...items.map(i => {
+    const [texto, clase] = ESTADOS[i.estado] ?? [i.estado, 'b-ne'];
+    return h('div', { className: 'fila' },
+      h('span', { className: 'cantidad' }, i.cantidad + '×'),
+      h('span', { className: 'nombre' }, i.nombre),
+      h('span', { className: 'badge ' + clase }, texto));
+  }));
+}
+
+$('enviar').onclick = () => {
+  if (!confirm(`¿Enviar el pedido por ${$('total').textContent}?`)) return;
+  $('enviar').disabled = true;
+  hacer(async () => {
+    try {
+      await api(base + '/orders', 'POST', {
+        items: [...carro].map(([id, c]) => ({
+          client_item_id: c.uid, product_id: id, quantity: c.cantidad, notes: c.nota.value.trim(),
+        })),
+      });
+    } finally {
+      $('enviar').disabled = false;
+    }
+    pintarMenu(); // vacia el carro; si fallo, no se llega aca y el carro queda para reintentar
+    await verEstado();
+    scrollTo(0, 0);
+  });
+};
+
+try {
+  const menu = await api(base + '/menu');
+  $('mesa').textContent = menu.mesa;
+  categorias = menu.categorias;
+  pintarMenu();
+  await verEstado();
+  // Sin websockets: el estado del pedido se vuelve a pedir cada 10 s.
+  setInterval(() => verEstado().catch(() => {}), 10000);
+} catch (e) {
+  // fetch tira TypeError cuando no hay red: no es culpa del QR.
+  $('error').textContent = e instanceof TypeError
+    ? 'No hay conexión. Revisá el wifi del local y volvé a cargar.'
+    : 'Este código QR no es válido. Pedile uno nuevo al personal.';
+}

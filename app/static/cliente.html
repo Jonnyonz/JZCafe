@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Menú · JZCafe</title>
+<link rel="stylesheet" href="/jz/suite.css">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body class="con-pie">
+
+<header class="barra">
+  <strong id="mesa">Menú</strong>
+</header>
+
+<main>
+  <p id="error" class="error" role="alert"></p>
+
+  <section id="pedido" class="tarjeta" hidden>
+    <h1>Tu pedido</h1>
+    <div id="estado"></div>
+  </section>
+
+  <div id="menu"></div>
+</main>
+
+<footer id="pie" class="pie" hidden>
+  <strong id="total"></strong>
+  <span class="hueco"></span>
+  <button class="btn btn-p" id="enviar">Enviar pedido</button>
+</footer>
+
+<script type="module" src="/cliente.js"></script>
+</body>
+</html>
