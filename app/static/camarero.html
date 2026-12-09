@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mesas · JZCafe</title>
+<link rel="stylesheet" href="/jz/suite.css">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<header class="barra">
+  <a class="volver" href="/">Volver</a>
+  <strong id="titulo">Mesas</strong>
+  <span class="hueco"></span>
+  <span id="quien" class="muted"></span>
+  <button class="btn btn-sm" id="salir">Salir</button>
+</header>
+
+<main>
+  <p id="error" class="error" role="alert"></p>
+
+  <section id="mesas" class="grilla"></section>
+
+  <section id="cuenta" hidden>
+    <div id="items" class="tarjeta"></div>
+    <div class="acciones">
+      <button class="btn btn-p" id="enviar">Enviar a cocina</button>
+      <button class="btn" id="cerrar">Cerrar cuenta</button>
+      <span class="hueco"></span>
+      <strong id="total"></strong>
+    </div>
+
+    <h2>Agregar</h2>
+    <div class="par">
+      <label>Cantidad <input id="cantidad" type="number" min="1" max="20" value="1" inputmode="numeric"></label>
+      <label>Nota para cocina <input id="nota" maxlength="200" placeholder="Opcional"></label>
+    </div>
+    <div id="menu"></div>
+  </section>
+</main>
+
+<dialog id="dlg-cerrar">
+  <form method="dialog" id="f-cerrar">
+    <h1>Cerrar cuenta</h1>
+    <p>Total: <strong id="dlg-total"></strong></p>
+    <label>Medio de pago
+      <select id="pago">
+        <option value="efectivo">Efectivo</option>
+        <option value="tarjeta">Tarjeta</option>
+        <option value="mercadopago">Mercado Pago</option>
+        <option value="transferencia">Transferencia</option>
+      </select>
+    </label>
+    <div class="acciones">
+      <button class="btn btn-p" value="ok">Cerrar cuenta</button>
+      <button class="btn" value="">Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module" src="/camarero.js"></script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JZCafe</title>
+<link rel="stylesheet" href="/jz/suite.css">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<form id="acceso" class="tarjeta centro" hidden>
+  <h1>JZCafe</h1>
+  <label>Usuario <input id="usuario" autocomplete="username" required minlength="3" maxlength="40"></label>
+  <label>Clave <input id="clave" type="password" autocomplete="current-password" required maxlength="200"></label>
+  <p id="error" class="error" role="alert"></p>
+  <button class="btn btn-p">Ingresar</button>
+</form>
+
+<div id="inicio" hidden>
+  <header class="barra">
+    <strong>JZCafe</strong>
+    <span class="hueco"></span>
+    <span id="quien" class="muted"></span>
+    <button class="btn btn-sm" id="salir">Salir</button>
+  </header>
+  <main>
+    <h1>Inicio</h1>
+    <nav id="pantallas" class="grilla"></nav>
+  </main>
+</div>
+
+<script type="module" src="/index.js"></script>
+</body>
+</html>

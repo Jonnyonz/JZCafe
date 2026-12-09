@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from jztech_core import (
     SecurityHeadersMiddleware,
     configure_logging,
@@ -69,5 +72,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(staff.router)
     app.include_router(kitchen.router)
     app.include_router(admin.router)
+
+    # Interfaz web: solo archivos estaticos, sin datos. Va al final para no tapar /api.
+    app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="static")
 
     return app

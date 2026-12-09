@@ -1,0 +1,36 @@
+/* JZCafe: lo propio de las pantallas. Tokens, botones y badges vienen de /jz/suite.css. */
+body { margin: 0; background: var(--bg); color: var(--tp); font-family: var(--f); }
+[hidden] { display: none !important; }
+
+.barra { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--sf); border-bottom: 1px solid var(--ln); position: sticky; top: 0; z-index: 1; }
+.hueco { flex: 1; }
+.volver { font-weight: 600; }
+main { max-width: 960px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 20px; margin: 0 0 12px; }
+h2 { font-size: 15px; margin: 20px 0 8px; color: var(--ts); }
+.error { color: var(--dgt); min-height: 1.2em; margin: 8px 0; }
+
+.tarjeta { background: var(--sf); border: 1px solid var(--ln); border-radius: 10px; padding: 16px; }
+.centro { max-width: 360px; margin: 10vh auto 0; }
+label { display: block; margin: 10px 0; font-size: 13px; color: var(--ts); }
+input, select { display: block; width: 100%; margin-top: 4px; padding: 10px; font: inherit; color: var(--tp); background: var(--sf); border: 1px solid var(--ln); border-radius: 8px; }
+
+.grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.celda { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; padding: 16px; min-height: 76px; font: inherit; color: inherit; text-align: left; text-decoration: none; background: var(--sf); border: 1px solid var(--ln); border-radius: 10px; cursor: pointer; }
+.celda:hover { border-color: var(--ac); }
+.celda.abierta { background: var(--acs); border-color: var(--ac); }
+
+.fila { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--ln2); flex-wrap: wrap; }
+.fila .nombre { flex: 1; min-width: 140px; }
+.fila .nota { display: block; font-size: 13px; color: var(--wnt); }
+.acciones { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; align-items: center; }
+.par { display: flex; gap: 10px; }
+.par label { flex: 1; }
+.par label:first-child { flex: 0 0 90px; }
+
+.comanda { margin-bottom: 12px; }
+.comanda h2 { margin-top: 0; color: var(--tp); font-size: 18px; }
+.cantidad { font-family: var(--m); font-weight: 700; min-width: 34px; }
+
+dialog { border: 1px solid var(--ln); border-radius: 10px; padding: 20px; background: var(--sf); color: var(--tp); width: min(92vw, 340px); }
+dialog::backdrop { background: rgba(14, 20, 36, .5); }
