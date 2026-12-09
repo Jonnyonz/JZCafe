@@ -83,6 +83,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # La misma pagina para cualquier token: la mesa la valida la API publica.
         return FileResponse(static / "cliente.html", headers={"Cache-Control": "no-store"})
 
+    # Fotos de productos: las sube el administrador, validadas y con nombre aleatorio.
+    settings.photos_dir.mkdir(parents=True, exist_ok=True)
+    app.mount("/fotos", StaticFiles(directory=settings.photos_dir), name="fotos")
     app.mount("/", StaticFiles(directory=static, html=True), name="static")
 
     return app

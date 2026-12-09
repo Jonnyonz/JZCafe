@@ -298,3 +298,49 @@ def test_waste_cannot_exceed_lot(admin):
 
     assert unsafe(admin, "POST", f"/api/admin/lots/{lot}/waste", json={"quantity": 30}).status_code == 200
     assert unsafe(admin, "POST", f"/api/admin/lots/{lot}/waste", json={"quantity": 500}).status_code == 400
+
+
+def test_admin_listings_users_photo_and_qr(admin):
+    cat = unsafe(admin, "POST", "/api/admin/categories", json={"name": "Cafeteria"}).json()["id"]
+    prod = unsafe(
+        admin, "POST", "/api/admin/products", json={"category_id": cat, "name": "Espresso", "price_cents": 900}
+    ).json()["id"]
+    ing = unsafe(admin, "POST", "/api/admin/ingredients", json={"name": "Cafe", "unit": "g"}).json()["id"]
+    unsafe(admin, "POST", f"/api/admin/ingredients/{ing}/lots", json={"quantity": 250})
+    unsafe(admin, "PUT", f"/api/admin/products/{prod}/recipe", json={"items": [{"ingredient_id": ing, "quantity": 18}]})
+    mesa = unsafe(admin, "POST", "/api/admin/tables", json={"name": "Mesa 1"}).json()
+
+    assert admin.get("/api/admin/categories").json() == [{"id": cat, "name": "Cafeteria", "position": 0}]
+    insumo = admin.get("/api/admin/ingredients").json()[0]
+    assert insumo["stock"] == 250 and len(insumo["lots"]) == 1
+    assert admin.get(f"/api/admin/products/{prod}/recipe").json() == [{"ingredient_id": ing, "quantity": 18.0}]
+
+    # Mesa desactivada: su QR deja de funcionar.
+    assert admin.get("/api/admin/tables").json() == [{"id": mesa["id"], "name": "Mesa 1", "active": True}]
+    assert admin.get(f"/api/public/tables/{mesa['token_qr']}/menu").status_code == 200
+    assert unsafe(admin, "PATCH", f"/api/admin/tables/{mesa['id']}", json={"active": False}).status_code == 200
+    assert admin.get(f"/api/public/tables/{mesa['token_qr']}/menu").status_code == 404
+    unsafe(admin, "PATCH", f"/api/admin/tables/{mesa['id']}", json={"active": True})
+
+    # Foto: se decide por los primeros bytes; lo que no es imagen se rechaza.
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    assert unsafe(admin, "PUT", f"/api/admin/products/{prod}/photo", content=b"<script>alert(1)</script>").status_code == 400
+    assert unsafe(admin, "PUT", f"/api/admin/products/{prod}/photo", content=b"\xff\xd8\xff" + b"0" * (2 * 1024 * 1024)).status_code == 413
+    foto = unsafe(admin, "PUT", f"/api/admin/products/{prod}/photo", content=png).json()["foto"]
+    assert foto.startswith("/fotos/") and foto.endswith(".png")
+    assert admin.get(foto).content == png
+    assert admin.get(f"/api/public/tables/{mesa['token_qr']}/menu").json()["categorias"][0]["productos"][0]["foto"] == foto
+    # Al reemplazarla, la anterior se borra.
+    foto2 = unsafe(admin, "PUT", f"/api/admin/products/{prod}/photo", content=png).json()["foto"]
+    assert foto2 != foto and admin.get(foto).status_code == 404
+
+    assert unsafe(admin, "POST", "/api/admin/qr", json={"text": "https://cafe.test/m/abc"}).json()["svg"].startswith("<svg")
+
+    # Usuarios: nadie se desactiva a si mismo; desactivar a otro le corta la sesion y el login.
+    new_user(admin, "mozo", "camarero")
+    usuarios = {u["username"]: u for u in admin.get("/api/admin/users").json()}
+    assert usuarios["mozo"]["role"] == "camarero" and "password_hash" not in usuarios["mozo"]
+    assert unsafe(admin, "PATCH", f"/api/admin/users/{usuarios['admin']['id']}", json={"active": False}).status_code == 400
+    assert unsafe(admin, "PATCH", f"/api/admin/users/{usuarios['mozo']['id']}", json={"active": False}).status_code == 200
+    admin.cookies.clear()
+    assert admin.post("/api/auth/login", json={"username": "mozo", "password": PASSWORD}).status_code == 401

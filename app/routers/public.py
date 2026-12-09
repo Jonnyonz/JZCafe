@@ -47,7 +47,7 @@ async def menu(token: str, request: Request) -> dict:
     table = await _table_by_token(request, token)
     rows = await request.app.state.pool.fetch(
         """
-        SELECT c.id AS cat_id, c.name AS cat_name, p.id, p.name, p.description, p.price_cents
+        SELECT c.id AS cat_id, c.name AS cat_name, p.id, p.name, p.description, p.price_cents, p.photo
         FROM products p
         JOIN categories c ON c.id = p.category_id
         WHERE p.active
@@ -63,6 +63,7 @@ async def menu(token: str, request: Request) -> dict:
                 "nombre": r["name"],
                 "descripcion": r["description"],
                 "precio_centavos": r["price_cents"],
+                "foto": f"/fotos/{r['photo']}" if r["photo"] else None,
             }
         )
     return {"mesa": table["name"], "categorias": list(categorias.values())}

@@ -9,3 +9,5 @@ uvicorn==0.56.0
 # Desarrollo local: pip install -e ../jztech-core
 # Zonas horarias para zoneinfo: Windows y las imagenes slim no las traen.
 tzdata==2026.2
+# QR de las mesas en SVG. Python puro, sin dependencias.
+segno==1.6.6

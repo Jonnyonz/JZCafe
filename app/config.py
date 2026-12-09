@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from ipaddress import IPv4Network, IPv6Network
+from pathlib import Path
 from typing import Mapping, Union
 
 from jztech_core import parse_networks
@@ -19,6 +20,7 @@ class Settings:
     setup_token: str = ""
     trusted_proxies: list[_Network] = field(default_factory=list)
     cookie_secure: bool = True
+    photos_dir: Path = Path("data/fotos")
 
 
 def _as_bool(value: str) -> bool:
@@ -42,4 +44,5 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         setup_token=env.get("SETUP_TOKEN", "").strip(),
         trusted_proxies=parse_networks(env.get("TRUSTED_PROXIES", "127.0.0.1/32,::1/128")),
         cookie_secure=_as_bool(env.get("COOKIE_SECURE", "1")),
+        photos_dir=Path(env.get("PHOTOS_DIR", "").strip() or "data/fotos"),
     )

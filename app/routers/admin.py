@@ -6,17 +6,169 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal
 
+import io
+import secrets
+
 import asyncpg
+import segno
 from fastapi import APIRouter, Depends, HTTPException, Request
 from jztech_core import hash_password
+from jztech_core.sessions import revoke_all_sessions_for_user
 from pydantic import BaseModel, Field
 
 from app.auth import require_role
 from app.domain import local_today, suggested_discount
-from app.security import hash_table_token, new_table_token
+from app.security import hash_table_token, image_extension, new_table_token
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 ADMIN = require_role("admin")
+MAX_PHOTO_BYTES = 2 * 1024 * 1024
+
+
+class UserPatch(BaseModel):
+    active: bool | None = None
+    password: str | None = Field(default=None, min_length=12, max_length=200)
+
+
+class TablePatch(BaseModel):
+    active: bool
+
+
+class QrIn(BaseModel):
+    text: str = Field(min_length=1, max_length=300)
+
+
+# --- Listados para la pantalla de administracion ---
+
+
+@router.get("/categories")
+async def list_categories(request: Request, user: dict = Depends(ADMIN)) -> list[dict]:
+    rows = await request.app.state.pool.fetch("SELECT id, name, position FROM categories ORDER BY position, name")
+    return [dict(r) for r in rows]
+
+
+@router.get("/ingredients")
+async def list_ingredients(request: Request, user: dict = Depends(ADMIN)) -> list[dict]:
+    """Insumos con su stock total y los lotes que todavia tienen algo, en orden FEFO."""
+    pool = request.app.state.pool
+    ingredients = await pool.fetch("SELECT id, name, unit FROM ingredients ORDER BY name")
+    lots = await pool.fetch(
+        """
+        SELECT id, ingredient_id, quantity, expires_on FROM stock_lots
+        WHERE quantity > 0
+        ORDER BY expires_on NULLS LAST, received_at, id
+        """
+    )
+    by_ingredient: dict[int, list[dict]] = {}
+    for lot in lots:
+        by_ingredient.setdefault(lot["ingredient_id"], []).append(
+            {
+                "id": lot["id"],
+                "quantity": float(lot["quantity"]),
+                "expires_on": lot["expires_on"].isoformat() if lot["expires_on"] else None,
+            }
+        )
+    return [
+        {
+            "id": i["id"],
+            "name": i["name"],
+            "unit": i["unit"],
+            "stock": sum(lot["quantity"] for lot in by_ingredient.get(i["id"], [])),
+            "lots": by_ingredient.get(i["id"], []),
+        }
+        for i in ingredients
+    ]
+
+
+@router.get("/products/{product_id}/recipe")
+async def get_recipe(product_id: int, request: Request, user: dict = Depends(ADMIN)) -> list[dict]:
+    rows = await request.app.state.pool.fetch(
+        "SELECT ingredient_id, quantity FROM recipe_items WHERE product_id = $1 ORDER BY ingredient_id",
+        product_id,
+    )
+    return [{"ingredient_id": r["ingredient_id"], "quantity": float(r["quantity"])} for r in rows]
+
+
+@router.get("/tables")
+async def list_tables(request: Request, user: dict = Depends(ADMIN)) -> list[dict]:
+    rows = await request.app.state.pool.fetch("SELECT id, name, active FROM tables ORDER BY name")
+    return [dict(r) for r in rows]
+
+
+@router.patch("/tables/{table_id}")
+async def update_table(table_id: int, body: TablePatch, request: Request, user: dict = Depends(ADMIN)) -> dict:
+    """Una mesa desactivada deja de aparecer y su QR deja de funcionar."""
+    row = await request.app.state.pool.fetchrow(
+        "UPDATE tables SET active = $2 WHERE id = $1 RETURNING id", table_id, body.active
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Mesa no encontrada.")
+    return {"ok": True}
+
+
+@router.get("/users")
+async def list_users(request: Request, user: dict = Depends(ADMIN)) -> list[dict]:
+    rows = await request.app.state.pool.fetch("SELECT id, username, role, active FROM users ORDER BY username")
+    return [dict(r) for r in rows]
+
+
+@router.patch("/users/{user_id}")
+async def update_user(user_id: int, body: UserPatch, request: Request, user: dict = Depends(ADMIN)) -> dict:
+    """Activar, desactivar o cambiar la clave. Nadie se desactiva a si mismo: siempre queda un administrador."""
+    if user_id == user["id"] and body.active is False:
+        raise HTTPException(status_code=400, detail="No podes desactivar tu propio usuario.")
+    pool = request.app.state.pool
+    row = await pool.fetchrow(
+        """
+        UPDATE users SET
+            active        = COALESCE($2, active),
+            password_hash = COALESCE($3, password_hash)
+        WHERE id = $1
+        RETURNING id
+        """,
+        user_id,
+        body.active,
+        hash_password(body.password) if body.password else None,
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado.")
+    if user_id != user["id"]:
+        # Clave nueva o usuario desactivado: sus sesiones abiertas dejan de valer.
+        await revoke_all_sessions_for_user(pool, str(user_id))
+    return {"ok": True}
+
+
+@router.put("/products/{product_id}/photo")
+async def set_photo(product_id: int, request: Request, user: dict = Depends(ADMIN)) -> dict:
+    """El cuerpo del pedido es el archivo. El tipo sale de sus primeros bytes y el nombre lo pone el servidor."""
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > MAX_PHOTO_BYTES:
+            raise HTTPException(status_code=413, detail="La foto supera los 2 MB.")
+    extension = image_extension(bytes(data[:12]))
+    if extension is None:
+        raise HTTPException(status_code=400, detail="Solo se aceptan fotos JPG, PNG o WebP.")
+
+    pool = request.app.state.pool
+    old = await pool.fetchrow("SELECT photo FROM products WHERE id = $1", product_id)
+    if old is None:
+        raise HTTPException(status_code=404, detail="Producto no encontrado.")
+    directory = request.app.state.settings.photos_dir
+    name = secrets.token_hex(16) + extension
+    (directory / name).write_bytes(data)
+    await pool.execute("UPDATE products SET photo = $2 WHERE id = $1", product_id, name)
+    if old["photo"]:
+        (directory / old["photo"]).unlink(missing_ok=True)
+    return {"foto": f"/fotos/{name}"}
+
+
+@router.post("/qr")
+async def qr(body: QrIn, user: dict = Depends(ADMIN)) -> dict:
+    """SVG del QR de un texto (la direccion de la mesa). Va por POST para que el token no quede en ningun log."""
+    out = io.BytesIO()
+    segno.make(body.text, error="m").save(out, kind="svg", scale=8, border=2, xmldecl=False, svgns=True, nl=False)
+    return {"svg": out.getvalue().decode("utf-8")}
 
 
 class CategoryIn(BaseModel):
@@ -76,7 +228,7 @@ class UserIn(BaseModel):
 async def list_products(request: Request, user: dict = Depends(ADMIN)) -> list[dict]:
     rows = await request.app.state.pool.fetch(
         """
-        SELECT p.id, p.name, p.description, p.price_cents, p.active, p.category_id, c.name AS categoria
+        SELECT p.id, p.name, p.description, p.price_cents, p.active, p.category_id, p.photo, c.name AS categoria
         FROM products p JOIN categories c ON c.id = p.category_id
         ORDER BY c.position, c.name, p.name
         """

@@ -18,6 +18,20 @@ def hash_table_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def image_extension(head: bytes) -> str | None:
+    """Extension segun los primeros bytes del archivo. None si no es JPG, PNG ni WebP.
+
+    No se confia en el nombre ni en el Content-Type que manda el navegador.
+    """
+    if head.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
 class RateLimiter:
     """Ventana deslizante en memoria. Pensado para un solo proceso (el VPS de la Suite).
 
