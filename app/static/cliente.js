@@ -1,18 +1,9 @@
 // Pantalla del cliente: /m/<token del QR>. Sin sesion: el token identifica la mesa.
-import { $, h, api, hacer, plata } from './comun.js';
+import { $, h, api, hacer, plata, uuid } from './comun.js';
 
 const base = '/public/tables/' + encodeURIComponent(location.pathname.split('/')[2] ?? '');
 const ESTADOS = { pendiente: ['En preparación', 'b-wn'], lista: ['Lista', 'b-ok'], entregada: ['Entregada', 'b-in'] };
 const MAX_CANTIDAD = 20, MAX_ITEMS = 20; // los mismos limites que valida el servidor
-
-// crypto.randomUUID solo existe en HTTPS; en la red local por HTTP se arma con getRandomValues.
-function uuid() {
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const x = [...b].map(n => n.toString(16).padStart(2, '0')).join('');
-  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
-}
 
 let categorias = [];
 // id de producto -> { uid, cantidad, precio, nota }. El uid viaja como client_item_id:

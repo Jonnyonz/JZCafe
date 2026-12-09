@@ -1,16 +1,65 @@
-import { $, h, api, iniciar, hacer, plata } from './comun.js';
+import { $, h, api, iniciar, hacer, plata, uuid } from './comun.js';
 
 const ESTADOS = {
-  borrador: ['Sin enviar', 'b-ne'],
   pendiente: ['En cocina', 'b-wn'],
   lista: ['Lista', 'b-ok'],
   entregada: ['Entregada', 'b-in'],
   anulada: ['Anulada', 'b-dg'],
+  borrador: ['Sin enviar', 'b-ne'],
 };
+const MAX_LINEAS = 20; // el mismo limite por pedido que valida el servidor
 
-let pedido = null; // id de la cuenta que se esta viendo; null = lista de mesas
+let mesa = null;   // { id, nombre, pedido } de la mesa que se esta viendo; null = lista de mesas
+let cuenta = { items: [] }; // lo ultimo que devolvio el servidor para esa mesa
+let sinRed = false;
+let carro = [];    // lo que se esta tomando en la mesa y todavia no se mando
+
+// --- Cola sin conexion ---
+// Cada pedido lleva un client_item_id por item: si se reenvia, el servidor no lo duplica.
+// ponytail: localStorage en vez de IndexedDB. Alcanza para una cola de pocos pedidos de texto
+// y se lee de forma sincronica; pasar a IndexedDB si algun dia hay que guardar cientos.
+const CLAVE_COLA = 'jzcafe_cola';
+let cola = [];
+try { cola = JSON.parse(localStorage.getItem(CLAVE_COLA)) ?? []; } catch { /* cola ilegible: se arranca vacia */ }
+const guardarCola = () => localStorage.setItem(CLAVE_COLA, JSON.stringify(cola));
+
+function pintarCola() {
+  $('cola').hidden = !cola.length;
+  $('cola').textContent = (cola.length === 1 ? 'Hay 1 pedido sin enviar.' : `Hay ${cola.length} pedidos sin enviar.`)
+    + ' Se mandan solos, en orden, cuando vuelva la conexión. No cierres sesión hasta entonces.';
+}
+
+let sincronizando = false;
+async function sincronizar() {
+  if (sincronizando) return;
+  sincronizando = true;
+  try {
+    while (cola.length) {
+      const op = cola[0];
+      try {
+        const r = await api(`/staff/tables/${op.mesa_id}/orders`, 'POST', {
+          items: op.items.map(i => ({ client_item_id: i.client_item_id, product_id: i.product_id, quantity: i.quantity, notes: i.notes })),
+        });
+        if (mesa?.id === op.mesa_id) mesa.pedido = r.pedido;
+      } catch (e) {
+        // Sin red, servidor caido, sesion vencida o limite de pedidos: queda en la cola y se reintenta despues.
+        if (e instanceof TypeError || e.status >= 500 || e.status === 401 || e.status === 429) return;
+        // Cualquier otro rechazo no se arregla reintentando (producto dado de baja, mesa desactivada).
+        alert(`No se pudo enviar el pedido de ${op.mesa}: ${e.message} Volvé a cargarlo.`);
+      }
+      cola.shift();
+      guardarCola();
+    }
+  } finally {
+    sincronizando = false;
+    pintarCola();
+    if (mesa) pintarCuenta();
+  }
+}
+
+// --- Vistas ---
+
 let pintado = '';
-
 // Si no cambio nada no se redibuja: redibujar justo durante un toque haria perder el clic.
 function cambio(datos) {
   const huella = JSON.stringify(datos);
@@ -20,24 +69,26 @@ function cambio(datos) {
 }
 
 function mostrarMesas() {
-  pedido = null;
+  mesa = null;
+  carro = [];
   $('cuenta').hidden = true;
   $('mesas').hidden = false;
   $('titulo').textContent = 'Mesas';
   return hacer(refrescar);
 }
 
-async function abrirMesa(mesa) {
-  await hacer(async () => {
-    pedido = mesa.pedido ?? (await api(`/staff/tables/${mesa.id}/open`, 'POST')).pedido;
-    $('mesas').hidden = true;
-    $('cuenta').hidden = false;
-    await refrescar();
-  });
+function abrirMesa(m) {
+  mesa = { ...m };
+  cuenta = { items: [] };
+  carro = [];
+  $('mesas').hidden = true;
+  $('cuenta').hidden = false;
+  pintarCuenta();
+  return hacer(refrescar);
 }
 
 async function refrescar() {
-  if (pedido === null) {
+  if (mesa === null) {
     const mesas = await api('/staff/tables');
     if (!cambio(mesas)) return;
     $('mesas').replaceChildren(...mesas.map(m =>
@@ -47,50 +98,92 @@ async function refrescar() {
     if (!mesas.length) $('mesas').replaceChildren(h('p', { className: 'muted' }, 'No hay mesas cargadas.'));
     return;
   }
-  const p = await api('/staff/orders/' + pedido);
-  if (p.estado !== 'abierta') return mostrarMesas();
-  if (!cambio(p)) return;
-  $('titulo').textContent = p.mesa;
-  const total = p.items.filter(i => i.estado !== 'anulada').reduce((s, i) => s + i.cantidad * i.precio_centavos, 0);
-  $('total').textContent = plata(total);
-  $('enviar').disabled = !p.items.some(i => i.estado === 'borrador');
-  $('items').replaceChildren(...p.items.map(fila));
-  if (!p.items.length) $('items').replaceChildren(h('p', { className: 'muted' }, 'La cuenta está vacía.'));
+  const deEstaMesa = mesa.id;
+  try {
+    // La cuenta pudo abrirse recien (pedido por QR o desde otro dispositivo).
+    if (!mesa.pedido) mesa.pedido = (await api('/staff/tables')).find(m => m.id === deEstaMesa)?.pedido ?? null;
+    const nueva = mesa.pedido ? await api('/staff/orders/' + mesa.pedido) : { items: [] };
+    if (mesa?.id !== deEstaMesa) return; // mientras tanto se cambio de mesa
+    if (nueva.estado === 'cerrada') { mesa.pedido = null; cuenta = { items: [] }; } else cuenta = nueva;
+    sinRed = false;
+  } catch (e) {
+    if (!(e instanceof TypeError)) throw e;
+    sinRed = true; // se sigue pudiendo tomar el pedido; sale por la cola
+  }
+  pintarCuenta();
 }
 
+function pintarCuenta() {
+  const enCola = cola.filter(op => op.mesa_id === mesa.id).flatMap(op => op.items);
+  if (!cambio([mesa, cuenta, carro, enCola, sinRed])) return;
+  $('titulo').textContent = mesa.nombre;
+  const locales = [...enCola, ...carro];
+  const total = cuenta.items.filter(i => i.estado !== 'anulada').reduce((s, i) => s + i.cantidad * i.precio_centavos, 0)
+    + locales.reduce((s, i) => s + i.quantity * i.precio, 0);
+  $('total').textContent = plata(total);
+  $('enviar').disabled = !carro.length;
+  $('cerrar').disabled = !mesa.pedido || locales.length > 0 || sinRed;
+  const filas = [
+    ...cuenta.items.map(fila),
+    ...enCola.map(i => filaLocal(i, 'Esperando conexión', 'b-dg')),
+    ...carro.map(i => filaLocal(i, 'Sin enviar', 'b-ne', true)),
+  ];
+  if (sinRed) filas.unshift(h('p', { className: 'aviso' }, 'Sin conexión: no se ve lo que ya se pidió, pero podés seguir tomando el pedido.'));
+  if (!filas.length) filas.push(h('p', { className: 'muted' }, 'La cuenta está vacía.'));
+  $('items').replaceChildren(...filas);
+}
+
+const celdas = (cantidad, nombre, notas, importe, texto, clase) => [
+  h('span', { className: 'cantidad' }, cantidad + '×'),
+  h('span', { className: 'nombre' }, nombre, notas ? h('span', { className: 'nota' }, notas) : ''),
+  h('span', { className: 'mono' }, plata(importe)),
+  h('span', { className: 'badge ' + clase }, texto),
+];
+
 function fila(i) {
-  const [texto, clase] = ESTADOS[i.estado];
-  const accion = (nombre, ruta, clases) =>
-    h('button', { className: 'btn btn-sm ' + clases, onclick: () => hacer(async () => { await api(ruta, 'POST'); await refrescar(); }) }, nombre);
+  const accion = (nombre, ruta, clases, pregunta) => h('button', {
+    className: 'btn btn-sm ' + clases,
+    onclick: () => {
+      if (pregunta && !confirm(pregunta)) return;
+      hacer(async () => { await api(ruta, 'POST'); await refrescar(); });
+    },
+  }, nombre);
   const botones = [];
   if (i.estado === 'lista') botones.push(accion('Entregar', `/staff/items/${i.id}/delivered`, 'btn-ok'));
   if (i.estado === 'borrador' || i.estado === 'pendiente') {
-    botones.push(h('button', {
-      className: 'btn btn-sm btn-dg-o',
-      onclick: () => {
-        if (confirm(`¿Anular ${i.cantidad} × ${i.nombre}?`)) {
-          hacer(async () => { await api(`/staff/items/${i.id}/cancel`, 'POST'); await refrescar(); });
-        }
-      },
-    }, 'Anular'));
+    botones.push(accion('Anular', `/staff/items/${i.id}/cancel`, 'btn-dg-o', `¿Anular ${i.cantidad} × ${i.nombre}?`));
   }
   return h('div', { className: 'fila' },
-    h('span', { className: 'cantidad' }, i.cantidad + '×'),
-    h('span', { className: 'nombre' }, i.nombre, i.notas ? h('span', { className: 'nota' }, i.notas) : ''),
-    h('span', { className: 'mono' }, plata(i.cantidad * i.precio_centavos)),
-    h('span', { className: 'badge ' + clase }, texto),
-    ...botones);
+    ...celdas(i.cantidad, i.nombre, i.notas, i.cantidad * i.precio_centavos, ...ESTADOS[i.estado]), ...botones);
 }
 
-async function agregar(producto) {
-  await hacer(async () => {
-    const cantidad = Number($('cantidad').value);
-    if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > 20) throw new Error('La cantidad va de 1 a 20.');
-    await api(`/staff/orders/${pedido}/items`, 'POST', { product_id: producto.id, quantity: cantidad, notes: $('nota').value.trim() });
-    $('cantidad').value = 1;
-    $('nota').value = '';
-    await refrescar();
+function filaLocal(i, texto, clase, quitable = false) {
+  return h('div', { className: 'fila' },
+    ...celdas(i.quantity, i.nombre, i.notes, i.quantity * i.precio, texto, clase),
+    quitable ? h('button', {
+      className: 'btn btn-sm btn-dg-o',
+      onclick: () => { carro = carro.filter(x => x !== i); pintarCuenta(); },
+    }, 'Quitar') : '');
+}
+
+function agregar(producto) {
+  const cantidad = Number($('cantidad').value);
+  if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > 20) {
+    $('error').textContent = 'La cantidad va de 1 a 20.';
+    return;
+  }
+  if (carro.length >= MAX_LINEAS) {
+    $('error').textContent = `Hasta ${MAX_LINEAS} líneas por envío. Mandá estas a cocina y seguí.`;
+    return;
+  }
+  carro.push({
+    client_item_id: uuid(), product_id: producto.id, quantity: cantidad, notes: $('nota').value.trim(),
+    nombre: producto.nombre, precio: producto.precio_centavos, // solo para mostrar; el precio lo fija el servidor
   });
+  $('cantidad').value = 1;
+  $('nota').value = '';
+  $('error').textContent = '';
+  pintarCuenta();
 }
 
 function pintarMenu(productos) {
@@ -108,7 +201,16 @@ function pintarMenu(productos) {
   $('menu').replaceChildren(...nodos);
 }
 
-$('enviar').onclick = () => hacer(async () => { await api(`/staff/orders/${pedido}/send`, 'POST'); await refrescar(); });
+$('enviar').onclick = () => hacer(async () => {
+  // Primero a la cola (queda guardado en el equipo) y despues se intenta mandar: asi nunca se pierde.
+  cola.push({ mesa_id: mesa.id, mesa: mesa.nombre, items: carro });
+  guardarCola();
+  carro = [];
+  pintarCola();
+  pintarCuenta();
+  await sincronizar();
+  await refrescar();
+});
 
 $('cerrar').onclick = () => {
   $('dlg-total').textContent = $('total').textContent;
@@ -118,17 +220,26 @@ $('cerrar').onclick = () => {
 $('f-cerrar').onsubmit = e => {
   if (e.submitter?.value !== 'ok') return;
   hacer(async () => {
+    const pedido = mesa.pedido;
     await api(`/staff/orders/${pedido}/close`, 'POST', { payment_method: $('pago').value });
-    await mostrarMesas();
+    location.href = '/ticket.html?pedido=' + pedido;
   });
 };
 
 await iniciar(['camarero', 'admin'], () => {
-  if (pedido === null) return false;
+  if (mesa === null) return false;
+  if (carro.length && !confirm('Hay productos sin enviar en esta mesa. ¿Salir igual?')) return true;
   mostrarMesas();
   return true;
 });
+navigator.serviceWorker?.register('/sw.js').catch(() => {}); // solo en HTTPS o localhost; sin el, igual funciona con conexion
+pintarCola();
 await hacer(async () => { pintarMenu(await api('/staff/menu')); });
 await mostrarMesas();
-// Sin websockets: se vuelve a pedir cada 10 s para ver lo que marca cocina y lo que entra por QR.
-setInterval(() => { if (!document.querySelector('dialog[open]')) refrescar().catch(() => {}); }, 10000);
+sincronizar();
+addEventListener('online', () => sincronizar().then(() => refrescar().catch(() => {})));
+// Sin websockets: cada 10 s se reintenta la cola y se vuelve a pedir lo que marca cocina y lo que entra por QR.
+setInterval(() => {
+  if (document.querySelector('dialog[open]')) return;
+  sincronizar().then(() => refrescar().catch(() => {}));
+}, 10000);

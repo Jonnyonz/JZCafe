@@ -12,6 +12,15 @@ export function h(tag, props = {}, ...hijos) {
 export const plata = centavos =>
   (centavos / 100).toLocaleString('es-AR', { style: 'currency', currency: 'ARS' });
 
+// crypto.randomUUID solo existe en HTTPS; en la red local por HTTP se arma con getRandomValues.
+export function uuid() {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const x = [...b].map(n => n.toString(16).padStart(2, '0')).join('');
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
+}
+
 let csrf = '';
 
 export async function api(ruta, metodo = 'GET', cuerpo) {
@@ -26,10 +35,15 @@ export async function api(ruta, metodo = 'GET', cuerpo) {
   const r = await fetch('/api' + ruta, opciones);
   if (r.status === 401 && ruta !== '/auth/login') {
     if (location.pathname !== '/') location.replace('/');
-    throw new Error('Sesión requerida.');
+    throw Object.assign(new Error('Sesión requerida.'), { status: 401 });
   }
   const datos = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(typeof datos.detail === 'string' ? datos.detail : 'No se pudo completar la operación.');
+  if (!r.ok) {
+    // El codigo HTTP viaja en el error: la cola sin conexion lo usa para saber si conviene reintentar.
+    throw Object.assign(
+      new Error(typeof datos.detail === 'string' ? datos.detail : 'No se pudo completar la operación.'),
+      { status: r.status });
+  }
   return datos;
 }
 
@@ -61,6 +75,8 @@ export async function iniciar(roles, volver = () => false) {
   $('quien').textContent = yo.usuario;
   $('salir').onclick = async () => {
     await api('/auth/logout', 'POST').catch(() => {});
+    // Lo que guardo el service worker (sw.js) era de esta sesion: no queda para el proximo que use el equipo.
+    await window.caches?.delete('jzcafe-v1');
     location.replace('/');
   };
   const atras = () => { if (!volver()) location.href = '/'; };
@@ -78,6 +94,7 @@ export async function hacer(fn) {
     await fn();
     $('error').textContent = '';
   } catch (e) {
-    $('error').textContent = e.message;
+    // fetch tira TypeError cuando no hay red.
+    $('error').textContent = e instanceof TypeError ? 'Sin conexión. Probá de nuevo.' : e.message;
   }
 }

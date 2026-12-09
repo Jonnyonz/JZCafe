@@ -49,9 +49,12 @@ form.tarjeta { max-width: 420px; }
 .qr svg { max-width: 100%; height: auto; }
 .qr-url { font-size: 11px; word-break: break-all; }
 .qr .acciones { justify-content: center; }
+.aviso { background: var(--wns); color: var(--wnt); border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; }
+.ticket { max-width: 360px; }
 @media print {
-  .barra, main, dialog, .no-imprime { display: none !important; }
-  .qr { border: 0; }
+  /* En administracion se imprime solo el QR (por eso se oculta el main que le sigue); en el ticket, solo el ticket. */
+  .barra, dialog, .no-imprime, .qr ~ main { display: none !important; }
+  .qr, .ticket { border: 0; }
 }
 
 .comanda { margin-bottom: 12px; }
