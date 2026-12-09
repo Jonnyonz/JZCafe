@@ -56,6 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = settings
+    app.state.print_tasks = set()  # comandas saliendo a la impresora de cocina
     # Login y configuracion inicial: 5 intentos cada 15 minutos por IP.
     app.state.login_limiter = RateLimiter(limit=5, window_seconds=15 * 60)
     # Pedidos desde QR: 30 por minuto por IP.

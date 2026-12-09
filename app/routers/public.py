@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from app import services
 from app.domain import MAX_ITEMS_PER_REQUEST, MAX_QTY_PER_ITEM
+from app.printing import print_kitchen
 from app.security import hash_table_token
 
 router = APIRouter(prefix="/api/public", tags=["publico"])
@@ -87,6 +88,7 @@ async def create_order(token: str, body: OrderIn, request: Request) -> dict:
                 status="pendiente",
                 user_id=None,
             )
+    print_kitchen(app, created)
     return {"pedido": order_id, "items_nuevos": len(created)}
 
 

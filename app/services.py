@@ -186,8 +186,8 @@ async def add_items(
     return created
 
 
-async def send_drafts(conn: Any, order_id: int, user_id: int | None) -> int:
-    """Manda a cocina todos los borradores de la cuenta. Devuelve cuantos se enviaron."""
+async def send_drafts(conn: Any, order_id: int, user_id: int | None) -> list[int]:
+    """Manda a cocina todos los borradores de la cuenta. Devuelve los ids de los items enviados."""
     drafts: Sequence[Any] = await conn.fetch(
         """
         SELECT id, product_id, quantity FROM order_items
@@ -203,7 +203,7 @@ async def send_drafts(conn: Any, order_id: int, user_id: int | None) -> int:
             draft["id"],
         )
         await consume_for_item(conn, draft["id"], draft["product_id"], draft["quantity"], user_id)
-    return len(drafts)
+    return [draft["id"] for draft in drafts]
 
 
 async def close_order(conn: Any, order_id: int, payment_method: str) -> int:

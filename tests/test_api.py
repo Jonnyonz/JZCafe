@@ -300,6 +300,31 @@ def test_waste_cannot_exceed_lot(admin):
     assert unsafe(admin, "POST", f"/api/admin/lots/{lot}/waste", json={"quantity": 500}).status_code == 400
 
 
+def test_waiter_order_is_idempotent_and_closed_account_has_ticket_data(admin):
+    cat = unsafe(admin, "POST", "/api/admin/categories", json={"name": "Cafeteria"}).json()["id"]
+    prod = unsafe(
+        admin, "POST", "/api/admin/products", json={"category_id": cat, "name": "Espresso", "price_cents": 900}
+    ).json()["id"]
+    mesa = unsafe(admin, "POST", "/api/admin/tables", json={"name": "Mesa 1"}).json()["id"]
+    new_user(admin, "mozo", "camarero")
+    mozo = as_user(admin, "mozo")
+
+    # El mismo pedido reenviado (cola offline del camarero) no duplica items ni abre otra cuenta.
+    payload = {"items": [{"client_item_id": str(uuid.uuid4()), "product_id": prod, "quantity": 2, "notes": "corto"}]}
+    first = unsafe(mozo, "POST", f"/api/staff/tables/{mesa}/orders", json=payload)
+    assert first.status_code == 201 and first.json()["items_nuevos"] == 1
+    again = unsafe(mozo, "POST", f"/api/staff/tables/{mesa}/orders", json=payload)
+    assert again.json() == {"pedido": first.json()["pedido"], "items_nuevos": 0}
+    assert unsafe(mozo, "POST", "/api/staff/tables/9999/orders", json=payload).status_code == 404
+
+    order = first.json()["pedido"]
+    assert [i["estado"] for i in mozo.get(f"/api/staff/orders/{order}").json()["items"]] == ["pendiente"]
+    assert unsafe(mozo, "POST", f"/api/staff/orders/{order}/close", json={"payment_method": "efectivo"}).status_code == 200
+    closed = mozo.get(f"/api/staff/orders/{order}").json()
+    assert closed["estado"] == "cerrada" and closed["total_centavos"] == 1800
+    assert closed["medio_de_pago"] == "efectivo" and closed["cerrada"]
+
+
 def test_admin_listings_users_photo_and_qr(admin):
     cat = unsafe(admin, "POST", "/api/admin/categories", json={"name": "Cafeteria"}).json()["id"]
     prod = unsafe(

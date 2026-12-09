@@ -21,6 +21,7 @@ class Settings:
     trusted_proxies: list[_Network] = field(default_factory=list)
     cookie_secure: bool = True
     photos_dir: Path = Path("data/fotos")
+    kitchen_printer: str = ""  # host:puerto de la impresora de cocina; vacio = no se imprime
 
 
 def _as_bool(value: str) -> bool:
@@ -38,7 +39,12 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     if len(secret_key) < 32:
         raise RuntimeError("SECRET_KEY debe tener al menos 32 caracteres.")
 
+    kitchen_printer = env.get("KITCHEN_PRINTER", "").strip()
+    if kitchen_printer and not kitchen_printer.rpartition(":")[2].isdigit():
+        raise RuntimeError("KITCHEN_PRINTER debe ser host:puerto, por ejemplo 192.168.0.50:9100.")
+
     return Settings(
+        kitchen_printer=kitchen_printer,
         database_url=database_url,
         secret_key=secret_key,
         setup_token=env.get("SETUP_TOKEN", "").strip(),

@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app import services
 from app.auth import require_role
-from app.domain import MAX_QTY_PER_ITEM
+from app.domain import MAX_ITEMS_PER_REQUEST, MAX_QTY_PER_ITEM
+from app.printing import print_kitchen
 
 router = APIRouter(prefix="/api/staff", tags=["personal"])
 STAFF = require_role("camarero", "admin")
@@ -19,6 +21,14 @@ class ItemCreate(BaseModel):
     product_id: int = Field(ge=1)
     quantity: int = Field(ge=1, le=MAX_QTY_PER_ITEM)
     notes: str = Field(default="", max_length=200)
+
+
+class OrderItemIn(ItemCreate):
+    client_item_id: UUID
+
+
+class OrderIn(BaseModel):
+    items: list[OrderItemIn] = Field(min_length=1, max_length=MAX_ITEMS_PER_REQUEST)
 
 
 class CloseIn(BaseModel):
@@ -51,12 +61,36 @@ async def open_table(table_id: int, request: Request, user: dict = Depends(STAFF
     return {"pedido": order_id}
 
 
+@router.post("/tables/{table_id}/orders", status_code=201)
+async def take_order(table_id: int, body: OrderIn, request: Request, user: dict = Depends(STAFF)) -> dict:
+    """Pedido tomado en la mesa: abre la cuenta si hace falta y va directo a cocina.
+
+    Es idempotente por client_item_id: el dispositivo del camarero puede reenviar
+    lo que le quedo en cola sin conexion y no se duplica nada.
+    """
+    pool = request.app.state.pool
+    if not await pool.fetchval("SELECT 1 FROM tables WHERE id = $1 AND active", table_id):
+        raise HTTPException(status_code=404, detail="Mesa no encontrada.")
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            order_id = await services.get_or_open_order(conn, table_id, "camarero", user["id"])
+            created = await services.add_items(
+                conn,
+                order_id,
+                [item.model_dump() for item in body.items],
+                status="pendiente",
+                user_id=user["id"],
+            )
+    print_kitchen(request.app, created)
+    return {"pedido": order_id, "items_nuevos": len(created)}
+
+
 @router.get("/orders/{order_id}")
 async def get_order(order_id: int, request: Request, user: dict = Depends(STAFF)) -> dict:
     pool = request.app.state.pool
     order = await pool.fetchrow(
         """
-        SELECT o.id, o.status, t.name AS mesa
+        SELECT o.id, o.status, o.total_cents, o.payment_method, o.closed_at, t.name AS mesa
         FROM orders o JOIN tables t ON t.id = o.table_id
         WHERE o.id = $1
         """,
@@ -77,6 +111,9 @@ async def get_order(order_id: int, request: Request, user: dict = Depends(STAFF)
         "id": order["id"],
         "mesa": order["mesa"],
         "estado": order["status"],
+        "total_centavos": order["total_cents"],
+        "medio_de_pago": order["payment_method"],
+        "cerrada": order["closed_at"].isoformat() if order["closed_at"] else None,
         "items": [
             {
                 "id": i["id"],
@@ -114,7 +151,8 @@ async def send_to_kitchen(order_id: int, request: Request, user: dict = Depends(
         async with conn.transaction():
             await services.require_open_order(conn, order_id)
             sent = await services.send_drafts(conn, order_id, user["id"])
-    return {"enviados": sent}
+    print_kitchen(request.app, sent)
+    return {"enviados": len(sent)}
 
 
 @router.post("/items/{item_id}/cancel")
