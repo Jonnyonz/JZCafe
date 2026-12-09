@@ -9,11 +9,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Iterable
+from typing import Iterable, Literal
 from zoneinfo import ZoneInfo
 
 MAX_QTY_PER_ITEM = 20
 MAX_ITEMS_PER_REQUEST = 20
+# Restricciones alimentarias que se pueden marcar en un item (la misma lista esta en la migracion 005).
+Diet = Literal["sin_tacc", "sin_azucar", "alergia"]
+DIET_LABELS = {"sin_tacc": "SIN TACC", "sin_azucar": "SIN AZUCAR", "alergia": "ALERGIA"}
 # El local opera en hora argentina; el servidor puede estar en UTC.
 LOCAL_TZ = ZoneInfo("America/Argentina/Buenos_Aires")
 

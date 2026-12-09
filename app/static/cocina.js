@@ -1,11 +1,29 @@
-import { $, h, api, iniciar, hacer } from './comun.js';
+import { $, h, api, iniciar, hacer, DIETAS } from './comun.js';
 
-const hora = iso => iso ? new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '';
+const hora = iso => new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const NOMBRE_DIETA = Object.fromEntries(DIETAS);
 
-// Minutos desde que entro lo mas viejo de la mesa: ambar desde los 8, rojo desde los 15.
+// Minutos desde que entro la comanda: ambar desde los 8, rojo desde los 15.
 function espera(iso) {
   const min = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
   return h('span', { className: 'badge ' + (min >= 15 ? 'b-dg' : min >= 8 ? 'b-wn' : 'b-ne') }, min ? `hace ${min} min` : 'recién');
+}
+
+// Marca y vuelve a pedir; si otro ya lo marco, igual se refresca para que se vea.
+const marcar = ruta => hacer(async () => {
+  try { await api(ruta, 'POST'); } finally { await refrescar(); }
+});
+
+function item(i) {
+  const pendiente = i.estado === 'pendiente';
+  return h('div', { className: 'fila' + (pendiente ? '' : ' hecha') },
+    h('span', { className: 'cantidad' }, i.cantidad + '×'),
+    h('span', { className: 'nombre' }, i.producto,
+      i.dieta.length ? h('strong', { className: 'restriccion' }, i.dieta.map(d => NOMBRE_DIETA[d] ?? d).join(' · ')) : '',
+      i.notas ? h('span', { className: 'nota' }, i.notas) : ''),
+    pendiente
+      ? h('button', { className: 'btn btn-ok', onclick: () => marcar(`/kitchen/items/${i.id}/ready`) }, 'Lista')
+      : h('span', { className: 'badge b-ok' }, 'Lista'));
 }
 
 let pintado = '';
@@ -17,26 +35,25 @@ async function refrescar() {
   const huella = JSON.stringify(items) + Math.floor(Date.now() / 60000);
   if (huella === pintado) return;
   pintado = huella;
-  // Una tarjeta por mesa, en el orden en que llego su primer item.
-  const mesas = new Map();
+  // Una tarjeta por comanda (cada envio de una mesa), de la mas vieja a la mas nueva.
+  const comandas = new Map();
   for (const i of items) {
-    if (!mesas.has(i.mesa)) mesas.set(i.mesa, []);
-    mesas.get(i.mesa).push(i);
+    const clave = i.pedido + '-' + i.tanda;
+    if (!comandas.has(clave)) comandas.set(clave, []);
+    comandas.get(clave).push(i);
   }
-  $('comandas').replaceChildren(...[...mesas].map(([mesa, lista]) =>
-    h('article', { className: 'tarjeta comanda' },
-      h('h2', {}, mesa, espera(lista[0].enviado)),
-      ...lista.map(i => h('div', { className: 'fila' },
-        h('span', { className: 'cantidad' }, i.cantidad + '×'),
-        h('span', { className: 'nombre' }, i.producto, i.notas ? h('span', { className: 'nota' }, i.notas) : ''),
-        h('span', { className: 'muted mono' }, hora(i.enviado)),
-        h('button', {
-          className: 'btn btn-ok',
-          onclick: () => hacer(async () => {
-            // Si otro ya lo marco, igual se refresca para que desaparezca.
-            try { await api(`/kitchen/items/${i.id}/ready`, 'POST'); } finally { await refrescar(); }
-          }),
-        }, 'Lista'))))));
+  $('comandas').replaceChildren(...[...comandas.values()].map(lista => {
+    const pendientes = lista.filter(i => i.estado === 'pendiente');
+    const alerta = lista.some(i => i.dieta.length);
+    return h('article', { className: 'tarjeta comanda' + (alerta ? ' alerta' : '') },
+      h('h2', {},
+        h('span', {}, lista[0].mesa, h('span', { className: 'cap' }, `pedido ${lista[0].tanda} · ${hora(lista[0].enviado)}`)),
+        espera(lista[0].enviado)),
+      ...lista.map(item),
+      pendientes.length > 1
+        ? h('button', { className: 'btn btn-ok toda', onclick: () => marcar(`/kitchen/items/${pendientes[0].id}/ready-all`) }, 'Comanda lista')
+        : '');
+  }));
   if (!items.length) $('comandas').replaceChildren(h('p', { className: 'muted' }, 'No hay comandas pendientes.'));
 }
 

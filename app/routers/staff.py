@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from app import services
 from app.auth import require_role
-from app.domain import MAX_ITEMS_PER_REQUEST, MAX_QTY_PER_ITEM
+from app.domain import MAX_ITEMS_PER_REQUEST, MAX_QTY_PER_ITEM, Diet
 from app.printing import print_kitchen
 
 router = APIRouter(prefix="/api/staff", tags=["personal"])
@@ -21,6 +21,7 @@ class ItemCreate(BaseModel):
     product_id: int = Field(ge=1)
     quantity: int = Field(ge=1, le=MAX_QTY_PER_ITEM)
     notes: str = Field(default="", max_length=200)
+    diet: list[Diet] = Field(default_factory=list, max_length=3)
 
 
 class OrderItemIn(ItemCreate):
@@ -100,7 +101,7 @@ async def get_order(order_id: int, request: Request, user: dict = Depends(STAFF)
         raise HTTPException(status_code=404, detail="Pedido no encontrado.")
     items = await pool.fetch(
         """
-        SELECT oi.id, p.name, oi.quantity, oi.unit_price_cents, oi.notes, oi.status
+        SELECT oi.id, p.name, oi.quantity, oi.unit_price_cents, oi.notes, oi.diet, oi.status
         FROM order_items oi JOIN products p ON p.id = oi.product_id
         WHERE oi.order_id = $1
         ORDER BY oi.id
@@ -121,6 +122,7 @@ async def get_order(order_id: int, request: Request, user: dict = Depends(STAFF)
                 "cantidad": i["quantity"],
                 "precio_centavos": i["unit_price_cents"],
                 "notas": i["notes"],
+                "dieta": i["diet"],
                 "estado": i["status"],
             }
             for i in items

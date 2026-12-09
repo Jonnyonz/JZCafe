@@ -1,5 +1,5 @@
 // Pantalla del cliente: /m/<token del QR>. Sin sesion: el token identifica la mesa.
-import { $, h, api, hacer, plata, uuid } from './comun.js';
+import { $, h, api, hacer, plata, uuid, casillasDieta } from './comun.js';
 
 const base = '/public/tables/' + encodeURIComponent(location.pathname.split('/')[2] ?? '');
 const ESTADOS = { pendiente: ['En preparación', 'b-wn'], lista: ['Lista', 'b-ok'], entregada: ['Entregada', 'b-in'] };
@@ -21,16 +21,19 @@ function producto(p) {
   const cantidad = h('span', { className: 'cantidad' }, '0');
   const nota = h('input', { maxLength: 200, placeholder: 'Aclaración (opcional)', hidden: true });
   nota.setAttribute('aria-label', 'Aclaración para ' + p.nombre);
+  const dieta = casillasDieta();
+  dieta.nodo.hidden = true;
   const cambiar = delta => {
     const n = Math.max(0, Math.min(MAX_CANTIDAD, (carro.get(p.id)?.cantidad ?? 0) + delta));
     if (n && !carro.has(p.id) && carro.size >= MAX_ITEMS) {
       $('error').textContent = `Hasta ${MAX_ITEMS} productos distintos por pedido.`;
       return;
     }
-    if (n) carro.set(p.id, { uid: carro.get(p.id)?.uid ?? uuid(), cantidad: n, precio: p.precio_centavos, nota });
+    if (n) carro.set(p.id, { uid: carro.get(p.id)?.uid ?? uuid(), cantidad: n, precio: p.precio_centavos, nota, dieta, nombre: p.nombre });
     else carro.delete(p.id);
     cantidad.textContent = n;
-    nota.hidden = !n;
+    nota.hidden = dieta.nodo.hidden = !n;
+    if (!n) dieta.limpiar();
     pie();
   };
   const boton = (texto, delta, nombre) => {
@@ -45,7 +48,7 @@ function producto(p) {
       p.descripcion ? h('span', { className: 'muted desc' }, p.descripcion) : '',
       h('span', { className: 'mono' }, plata(p.precio_centavos))),
     h('span', { className: 'pasos' }, boton('−', -1, 'Quitar'), cantidad, boton('+', 1, 'Agregar')),
-    nota);
+    dieta.nodo, nota);
 }
 
 function pintarMenu() {
@@ -72,13 +75,20 @@ async function verEstado() {
 }
 
 $('enviar').onclick = () => {
+  const sinDetalle = [...carro.values()].find(c => c.dieta.elegidas().includes('alergia') && !c.nota.value.trim());
+  if (sinDetalle) {
+    $('error').textContent = `Escribí a qué es la alergia en la aclaración de ${sinDetalle.nombre}.`;
+    scrollTo(0, 0);
+    return;
+  }
+  $('error').textContent = '';
   if (!confirm(`¿Enviar el pedido por ${$('total').textContent}?`)) return;
   $('enviar').disabled = true;
   hacer(async () => {
     try {
       await api(base + '/orders', 'POST', {
         items: [...carro].map(([id, c]) => ({
-          client_item_id: c.uid, product_id: id, quantity: c.cantidad, notes: c.nota.value.trim(),
+          client_item_id: c.uid, product_id: id, quantity: c.cantidad, notes: c.nota.value.trim(), diet: c.dieta.elegidas(),
         })),
       });
     } finally {

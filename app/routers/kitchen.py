@@ -12,28 +12,62 @@ KITCHEN = require_role("cocina", "admin")
 
 @router.get("/items")
 async def pending_items(request: Request, user: dict = Depends(KITCHEN)) -> list[dict]:
+    """Items de las comandas que todavia tienen algo pendiente, de la mas vieja a la mas nueva.
+
+    Una comanda es un envio: los items de una misma cuenta con el mismo sent_at (now() es fijo dentro
+    de la transaccion que los manda). Los items ya listos de una comanda incompleta siguen viniendo,
+    para que la tarjeta se vea entera hasta que salga todo.
+    """
     rows = await request.app.state.pool.fetch(
         """
-        SELECT oi.id, t.name AS mesa, p.name AS producto, oi.quantity, oi.notes, oi.sent_at
-        FROM order_items oi
-        JOIN orders o ON o.id = oi.order_id
+        WITH enviados AS (
+            SELECT oi.id, oi.order_id, oi.product_id, oi.quantity, oi.notes, oi.diet, oi.status, oi.sent_at,
+                   dense_rank() OVER (PARTITION BY oi.order_id ORDER BY oi.sent_at) AS tanda,
+                   bool_or(oi.status = 'pendiente') OVER (PARTITION BY oi.order_id, oi.sent_at) AS incompleta
+            FROM order_items oi
+            WHERE oi.sent_at IS NOT NULL
+              AND oi.order_id IN (SELECT order_id FROM order_items WHERE status = 'pendiente')
+        )
+        SELECT e.id, e.order_id, e.tanda, t.name AS mesa, p.name AS producto, e.quantity, e.notes, e.diet,
+               e.status, e.sent_at
+        FROM enviados e
+        JOIN orders o ON o.id = e.order_id
         JOIN tables t ON t.id = o.table_id
-        JOIN products p ON p.id = oi.product_id
-        WHERE oi.status = 'pendiente'
-        ORDER BY oi.sent_at, oi.id
+        JOIN products p ON p.id = e.product_id
+        WHERE e.incompleta AND e.status <> 'anulada'
+        ORDER BY e.sent_at, e.id
         """
     )
     return [
         {
             "id": r["id"],
+            "pedido": r["order_id"],
+            "tanda": r["tanda"],
             "mesa": r["mesa"],
             "producto": r["producto"],
             "cantidad": r["quantity"],
             "notas": r["notes"],
-            "enviado": r["sent_at"].isoformat() if r["sent_at"] else None,
+            "dieta": r["diet"],
+            "estado": r["status"],
+            "enviado": r["sent_at"].isoformat(),
         }
         for r in rows
     ]
+
+
+@router.post("/items/{item_id}/ready-all")
+async def mark_comanda_ready(item_id: int, request: Request, user: dict = Depends(KITCHEN)) -> dict:
+    """Marca como listo todo lo pendiente de la comanda (el envio) a la que pertenece el item."""
+    done = await request.app.state.pool.fetch(
+        """
+        UPDATE order_items SET status = 'lista', ready_at = now()
+        WHERE status = 'pendiente'
+          AND (order_id, sent_at) = (SELECT order_id, sent_at FROM order_items WHERE id = $1)
+        RETURNING id
+        """,
+        item_id,
+    )
+    return {"listos": len(done)}
 
 
 @router.post("/items/{item_id}/ready")

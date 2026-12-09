@@ -1,4 +1,7 @@
-import { $, h, api, iniciar, hacer, plata, uuid } from './comun.js';
+import { $, h, api, iniciar, hacer, plata, uuid, casillasDieta, etiquetasDieta } from './comun.js';
+
+const dieta = casillasDieta();
+$('dietas').replaceWith(dieta.nodo);
 
 const ESTADOS = {
   pendiente: ['En cocina', 'b-wn'],
@@ -38,7 +41,7 @@ async function sincronizar() {
       const op = cola[0];
       try {
         const r = await api(`/staff/tables/${op.mesa_id}/orders`, 'POST', {
-          items: op.items.map(i => ({ client_item_id: i.client_item_id, product_id: i.product_id, quantity: i.quantity, notes: i.notes })),
+          items: op.items.map(i => ({ client_item_id: i.client_item_id, product_id: i.product_id, quantity: i.quantity, notes: i.notes, diet: i.diet ?? [] })),
         });
         if (mesa?.id === op.mesa_id) mesa.pedido = r.pedido;
       } catch (e) {
@@ -133,9 +136,11 @@ function pintarCuenta() {
   $('items').replaceChildren(...filas);
 }
 
-const celdas = (cantidad, nombre, notas, importe, texto, clase) => [
+const celdas = (cantidad, nombre, notas, restricciones, importe, texto, clase) => [
   h('span', { className: 'cantidad' }, cantidad + '×'),
-  h('span', { className: 'nombre' }, nombre, notas ? h('span', { className: 'nota' }, notas) : ''),
+  h('span', { className: 'nombre' }, nombre,
+    restricciones?.length ? h('span', { className: 'restricciones' }, ...etiquetasDieta(restricciones)) : '',
+    notas ? h('span', { className: 'nota' }, notas) : ''),
   h('span', { className: 'mono' }, plata(importe)),
   h('span', { className: 'badge ' + clase }, texto),
 ];
@@ -154,12 +159,12 @@ function fila(i) {
     botones.push(accion('Anular', `/staff/items/${i.id}/cancel`, 'btn-dg-o', `¿Anular ${i.cantidad} × ${i.nombre}?`));
   }
   return h('div', { className: 'fila' },
-    ...celdas(i.cantidad, i.nombre, i.notas, i.cantidad * i.precio_centavos, ...ESTADOS[i.estado]), ...botones);
+    ...celdas(i.cantidad, i.nombre, i.notas, i.dieta, i.cantidad * i.precio_centavos, ...ESTADOS[i.estado]), ...botones);
 }
 
 function filaLocal(i, texto, clase, quitable = false) {
   return h('div', { className: 'fila' },
-    ...celdas(i.quantity, i.nombre, i.notes, i.quantity * i.precio, texto, clase),
+    ...celdas(i.quantity, i.nombre, i.notes, i.diet, i.quantity * i.precio, texto, clase),
     quitable ? h('button', {
       className: 'btn btn-sm btn-dg-o',
       onclick: () => { carro = carro.filter(x => x !== i); pintarCuenta(); },
@@ -176,12 +181,19 @@ function agregar(producto) {
     $('error').textContent = `Hasta ${MAX_LINEAS} líneas por envío. Mandá estas a cocina y seguí.`;
     return;
   }
+  const restricciones = dieta.elegidas();
+  if (restricciones.includes('alergia') && !$('nota').value.trim()) {
+    $('error').textContent = 'Escribí a qué es la alergia en la nota para cocina.';
+    $('nota').focus();
+    return;
+  }
   carro.push({
-    client_item_id: uuid(), product_id: producto.id, quantity: cantidad, notes: $('nota').value.trim(),
+    client_item_id: uuid(), product_id: producto.id, quantity: cantidad, notes: $('nota').value.trim(), diet: restricciones,
     nombre: producto.nombre, precio: producto.precio_centavos, // solo para mostrar; el precio lo fija el servidor
   });
   $('cantidad').value = 1;
   $('nota').value = '';
+  dieta.limpiar();
   $('error').textContent = '';
   pintarCuenta();
 }

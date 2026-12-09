@@ -7,7 +7,7 @@ async function indicadores(rol) {
   const kpi = (titulo, valor, detalle) => h('div', { className: 'kpi' },
     h('span', { className: 'cap' }, titulo), h('strong', {}, String(valor)), h('span', { className: 'muted' }, detalle));
   const pedir = ruta => api(ruta).catch(() => null);
-  const [mesas, cocina, vencen] = await Promise.all([
+  let [mesas, cocina, vencen] = await Promise.all([
     rol === 'cocina' ? null : pedir('/staff/tables'),
     rol === 'camarero' ? null : pedir('/kitchen/items'),
     rol === 'admin' ? pedir('/admin/reports/expiring?days=7') : null,
@@ -18,6 +18,7 @@ async function indicadores(rol) {
     tarjetas.push(kpi('Mesas con cuenta abierta', abiertas, `de ${mesas.length} mesas`));
   }
   if (cocina) {
+    cocina = cocina.filter(i => i.estado === 'pendiente');
     const espera = cocina.length ? Math.round((Date.now() - new Date(cocina[0].enviado)) / 60000) : 0;
     tarjetas.push(kpi('En cocina', cocina.length, cocina.length ? `el más viejo espera hace ${espera} min` : 'nada pendiente'));
   }

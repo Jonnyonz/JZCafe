@@ -11,7 +11,7 @@ import logging
 from datetime import datetime
 from typing import Any, Sequence
 
-from app.domain import LOCAL_TZ
+from app.domain import DIET_LABELS, LOCAL_TZ
 
 log = logging.getLogger("jzcafe.printing")
 
@@ -25,12 +25,15 @@ def _text(value: str) -> bytes:
     return value.encode("cp850", errors="replace")
 
 
-def build_ticket(mesa: str, items: Sequence[tuple[int, str, str]], now: datetime) -> bytes:
-    """items: (cantidad, producto, notas)."""
+def build_ticket(mesa: str, items: Sequence[tuple[int, str, str, Sequence[str]]], now: datetime) -> bytes:
+    """items: (cantidad, producto, notas, restricciones)."""
     out = bytearray(_INIT + _BIG + _text(mesa) + b"\n" + _NORMAL)
     out += _text(now.strftime("%d/%m %H:%M")) + b"\n" + b"-" * 32 + b"\n"
-    for quantity, product, notes in items:
-        out += _BIG + _text(f"{quantity} x {product}") + b"\n" + _NORMAL
+    for quantity, product, notes, diet in items:
+        out += _BIG + _text(f"{quantity} x {product}") + b"\n"
+        for d in diet:
+            out += _text(f"!! {DIET_LABELS[d]} !!") + b"\n"
+        out += _NORMAL
         if notes:
             out += _text(f"   >> {notes}") + b"\n"
     return bytes(out + _CUT)
@@ -50,7 +53,7 @@ async def _print_items(app: Any, item_ids: list[int]) -> None:
     try:
         rows = await app.state.pool.fetch(
             """
-            SELECT t.name AS mesa, p.name AS producto, oi.quantity, oi.notes
+            SELECT t.name AS mesa, p.name AS producto, oi.quantity, oi.notes, oi.diet
             FROM order_items oi
             JOIN orders o ON o.id = oi.order_id
             JOIN tables t ON t.id = o.table_id
@@ -63,7 +66,7 @@ async def _print_items(app: Any, item_ids: list[int]) -> None:
         if rows:
             ticket = build_ticket(
                 rows[0]["mesa"],
-                [(r["quantity"], r["producto"], r["notes"]) for r in rows],
+                [(r["quantity"], r["producto"], r["notes"], r["diet"]) for r in rows],
                 datetime.now(LOCAL_TZ),
             )
             await send_to_printer(app.state.settings.kitchen_printer, ticket)

@@ -10,12 +10,12 @@ from app.printing import build_ticket, send_to_printer
 
 
 def test_ticket_tiene_mesa_items_notas_y_corte():
-    ticket = build_ticket("Mesa 3", [(2, "Café con leche", "sin azúcar"), (1, "Medialuna", "")], datetime(2026, 12, 9, 14, 5))
+    ticket = build_ticket("Mesa 3", [(2, "Café con leche", "sin azúcar", []), (1, "Medialuna", "", ["sin_tacc"])], datetime(2026, 12, 9, 14, 5))
     assert ticket.startswith(b"\x1b@")
     assert b"Mesa 3" in ticket and b"09/12 14:05" in ticket
     assert "2 x Café con leche".encode("cp850") in ticket
     assert "   >> sin azúcar".encode("cp850") in ticket
-    assert b"1 x Medialuna" in ticket
+    assert b"1 x Medialuna\n!! SIN TACC !!" in ticket
     assert ticket.endswith(b"\x1dV\x00")
 
 

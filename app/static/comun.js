@@ -94,6 +94,24 @@ export const PANTALLAS = [
   { href: '/admin.html', nombre: 'Administración', icono: 'menu', detalle: 'Menú, stock, mesas, usuarios y reportes', roles: ['admin'] },
 ];
 // Secciones de administracion: cada una es una pestaña de admin.html, que se elige con la parte #... de la direccion.
+// Restricciones alimentarias de un item: las mismas claves que valida el servidor.
+export const DIETAS = [['sin_tacc', 'Sin TACC'], ['sin_azucar', 'Sin azúcar'], ['alergia', 'Alergia']];
+const NOMBRE_DIETA = Object.fromEntries(DIETAS);
+export const etiquetasDieta = (lista = []) => lista.map(d => h('span', { className: 'badge b-dg' }, NOMBRE_DIETA[d] ?? d));
+
+// Casillas para marcar las restricciones de un item. `elegidas()` devuelve las claves tildadas.
+export function casillasDieta() {
+  const casillas = DIETAS.map(([clave, nombre]) => [clave, h('input', { type: 'checkbox' }), nombre]);
+  const nodo = h('div', { className: 'dietas' }, ...casillas.map(([, c, nombre]) => h('label', {}, c, nombre)));
+  nodo.setAttribute('role', 'group');
+  nodo.setAttribute('aria-label', 'Restricciones alimentarias');
+  return {
+    nodo,
+    elegidas: () => casillas.filter(([, c]) => c.checked).map(([clave]) => clave),
+    limpiar: () => casillas.forEach(([, c]) => { c.checked = false; }),
+  };
+}
+
 export const SECCIONES = [
   ['menu', 'Menú', 'menu'], ['stock', 'Stock', 'stock'], ['mesas', 'Mesas y QR', 'qr'],
   ['usuarios', 'Usuarios', 'usuarios'], ['reportes', 'Reportes', 'reportes'], ['api', 'API', 'api'],

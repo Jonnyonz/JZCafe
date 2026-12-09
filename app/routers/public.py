@@ -13,7 +13,7 @@ from jztech_core.net import real_ip
 from pydantic import BaseModel, Field
 
 from app import services
-from app.domain import MAX_ITEMS_PER_REQUEST, MAX_QTY_PER_ITEM
+from app.domain import MAX_ITEMS_PER_REQUEST, MAX_QTY_PER_ITEM, Diet
 from app.printing import print_kitchen
 from app.security import hash_table_token
 
@@ -25,6 +25,7 @@ class ItemIn(BaseModel):
     product_id: int = Field(ge=1)
     quantity: int = Field(ge=1, le=MAX_QTY_PER_ITEM)
     notes: str = Field(default="", max_length=200)
+    diet: list[Diet] = Field(default_factory=list, max_length=3)
 
 
 class OrderIn(BaseModel):

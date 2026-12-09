@@ -160,13 +160,18 @@ async def add_items(
         if product is None:
             raise HTTPException(status_code=400, detail="Producto no disponible.")
 
+        diet = sorted(set(item.get("diet") or []))
+        notes = item.get("notes", "")
+        if "alergia" in diet and not notes.strip():
+            raise HTTPException(status_code=400, detail="Indica a que es la alergia en la aclaracion.")
+
         client_item_id = item.get("client_item_id") or uuid.uuid4()
         row = await conn.fetchrow(
             """
             INSERT INTO order_items
-                (client_item_id, order_id, product_id, quantity, unit_price_cents, notes, status, sent_at)
+                (client_item_id, order_id, product_id, quantity, unit_price_cents, notes, status, sent_at, diet)
             VALUES ($1, $2, $3, $4, $5, $6, $7,
-                    CASE WHEN $7 = 'borrador' THEN NULL ELSE now() END)
+                    CASE WHEN $7 = 'borrador' THEN NULL ELSE now() END, $8::text[])
             ON CONFLICT (client_item_id) DO NOTHING
             RETURNING id
             """,
@@ -175,8 +180,9 @@ async def add_items(
             product["id"],
             item["quantity"],
             product["price_cents"],
-            item.get("notes", ""),
+            notes,
             status,
+            diet,
         )
         if row is None:
             continue

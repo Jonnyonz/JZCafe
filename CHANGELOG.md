@@ -1,5 +1,21 @@
 # Cambios
 
+## 0.5.0 — 2026-12-09
+
+Cocina ordenada por comanda y restricciones alimentarias por producto. Trae una migración (005), que se aplica sola al arrancar.
+
+- **Comanda por envío**: cada vez que una mesa manda un pedido es una tarjeta propia en Cocina, con la mesa, el número
+  de pedido de esa mesa y la hora. Antes, todo lo de una mesa se mezclaba en una sola tarjeta.
+- **La comanda sale de pantalla cuando está completa**: los productos ya marcados quedan tachados en la tarjeta hasta
+  que sale el último. Se marca producto por producto o toda junta con **Comanda lista**.
+- **Restricciones alimentarias por producto**: **Sin TACC**, **Sin azúcar** y **Alergia**. Las marca el cliente desde
+  el QR o el camarero al tomar el pedido. Con Alergia hay que escribir a qué: sin eso el pedido no se envía.
+- **Alerta en cocina**: el producto marcado lleva la restricción en rojo y en grande, y la tarjeta queda con borde rojo.
+  También sale en la comanda impresa (`!! SIN TACC !!`) y en la cuenta del camarero, para saber qué plato es de quién.
+- **API**: los items aceptan `diet` al crear pedidos y devuelven `dieta` en `/pedidos` y `/cocina`.
+
+La alerta avisa; no reemplaza el cuidado de la cocina (utensilios y superficies separados para sin TACC).
+
 ## 0.4.1 — 2026-12-09
 
 - **Corregido: el Inicio quedaba en blanco al volver desde otra pantalla** en navegadores que conservaban una copia

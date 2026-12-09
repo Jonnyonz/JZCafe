@@ -432,3 +432,36 @@ def test_api_v1_keys_scopes_reads_and_orders(admin):
     assert unsafe(admin, "POST", f"/api/admin/api-keys/{listed[0]['id']}/revoke").status_code == 200
     assert admin.get("/api/v1/menu", headers=lectura).status_code == 401
     assert admin.get("/api/v1/menu", headers=pedidos).status_code == 200
+
+
+def test_kitchen_groups_by_send_and_shows_diet(admin):
+    cat = unsafe(admin, "POST", "/api/admin/categories", json={"name": "Cocina"}).json()["id"]
+    prod = unsafe(
+        admin, "POST", "/api/admin/products", json={"category_id": cat, "name": "Tostado", "price_cents": 900}
+    ).json()["id"]
+    mesa = unsafe(admin, "POST", "/api/admin/tables", json={"name": "Mesa 1"}).json()["id"]
+
+    def pedir(*items):
+        body = {"items": [{"client_item_id": str(uuid.uuid4()), "product_id": prod, "quantity": 1, **i} for i in items]}
+        return unsafe(admin, "POST", f"/api/staff/tables/{mesa}/orders", json=body)
+
+    # Una alergia sin decir a que no entra; una restriccion desconocida tampoco.
+    assert pedir({"diet": ["alergia"]}).status_code == 400
+    assert pedir({"diet": ["vegano"]}).status_code == 422
+    assert pedir({"diet": ["sin_tacc"]}, {}).status_code == 201
+    assert pedir({"diet": ["alergia"], "notes": "mani"}).status_code == 201
+
+    items = admin.get("/api/kitchen/items").json()
+    assert [(i["tanda"], i["dieta"], i["estado"]) for i in items] == [
+        (1, ["sin_tacc"], "pendiente"), (1, [], "pendiente"), (2, ["alergia"], "pendiente")]
+
+    # Un item listo sigue en pantalla mientras su comanda no este completa.
+    assert unsafe(admin, "POST", f"/api/kitchen/items/{items[0]['id']}/ready").status_code == 200
+    assert [i["estado"] for i in admin.get("/api/kitchen/items").json()] == ["lista", "pendiente", "pendiente"]
+
+    # "Comanda lista" cierra solo ese envio: el otro sigue pendiente.
+    assert unsafe(admin, "POST", f"/api/kitchen/items/{items[1]['id']}/ready-all").json() == {"listos": 1}
+    assert [(i["tanda"], i["estado"]) for i in admin.get("/api/kitchen/items").json()] == [(2, "pendiente")]
+
+    order = admin.get("/api/staff/tables").json()[0]["pedido"]
+    assert [i["dieta"] for i in admin.get(f"/api/staff/orders/{order}").json()["items"]] == [["sin_tacc"], [], ["alergia"]]

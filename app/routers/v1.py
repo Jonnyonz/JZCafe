@@ -16,7 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from app import services
-from app.domain import LOCAL_TZ, MAX_ITEMS_PER_REQUEST, MAX_QTY_PER_ITEM, local_today
+from app.domain import LOCAL_TZ, MAX_ITEMS_PER_REQUEST, MAX_QTY_PER_ITEM, Diet, local_today
 from app.printing import print_kitchen
 from app.security import API_KEY_PREFIX, hash_api_key
 
@@ -77,6 +77,7 @@ class Item(BaseModel):
     cantidad: int
     precio_centavos: int
     notas: str
+    dieta: list[str]
     estado: EstadoItem
 
 
@@ -106,6 +107,9 @@ class ItemNuevo(BaseModel):
     product_id: int = Field(ge=1)
     quantity: int = Field(ge=1, le=MAX_QTY_PER_ITEM)
     notes: str = Field(default="", max_length=200)
+    diet: list[Diet] = Field(
+        default_factory=list, max_length=3,
+        description="Restricciones alimentarias del item. Con `alergia`, `notes` tiene que decir a que.")
 
 
 class PedidoNuevo(BaseModel):
@@ -124,6 +128,7 @@ class Comanda(BaseModel):
     producto: str
     cantidad: int
     notas: str
+    dieta: list[str]
     enviado: datetime
 
 
@@ -241,7 +246,7 @@ async def pedido(pedido_id: int, request: Request) -> dict:
     items = await pool.fetch(
         """
         SELECT oi.id, oi.product_id AS producto_id, p.name AS nombre, oi.quantity AS cantidad,
-               oi.unit_price_cents AS precio_centavos, oi.notes AS notas, oi.status AS estado
+               oi.unit_price_cents AS precio_centavos, oi.notes AS notas, oi.diet AS dieta, oi.status AS estado
         FROM order_items oi JOIN products p ON p.id = oi.product_id
         WHERE oi.order_id = $1
         ORDER BY oi.id
@@ -276,7 +281,7 @@ async def cocina(request: Request) -> list[dict]:
     rows = await request.app.state.pool.fetch(
         """
         SELECT oi.id, o.id AS pedido, t.name AS mesa, p.name AS producto, oi.quantity AS cantidad,
-               oi.notes AS notas, oi.sent_at AS enviado
+               oi.notes AS notas, oi.diet AS dieta, oi.sent_at AS enviado
         FROM order_items oi
         JOIN orders o ON o.id = oi.order_id
         JOIN tables t ON t.id = o.table_id
