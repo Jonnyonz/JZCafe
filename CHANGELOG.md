@@ -1,5 +1,12 @@
 # Cambios
 
+## 0.2.2 — 2026-12-09
+
+- **La interfaz ya no queda vieja en el navegador después de actualizar**: las páginas y los scripts se sirven con
+  `Cache-Control: no-cache`, así que el navegador pregunta siempre si cambiaron. Antes, tras actualizar el
+  servidor, se seguía viendo la pantalla anterior hasta forzar la recarga (por eso la configuración inicial de la
+  0.2.1 no aparecía en un navegador que ya había abierto la app).
+
 ## 0.2.1 — 2026-12-09
 
 - **Configuración inicial en pantalla**: en una instalación nueva, sin usuarios, la página de inicio muestra un

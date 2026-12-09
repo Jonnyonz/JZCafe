@@ -13,6 +13,14 @@ def test_paginas_se_sirven_sin_sesion_y_con_csp():
         r = client.get(ruta)
         assert r.status_code == 200, ruta
         assert "text/html" in r.headers["content-type"], ruta
+        assert r.headers["cache-control"] in ("no-cache", "no-store"), ruta
         assert "default-src 'self'" in r.headers["content-security-policy"], ruta
         # La politica prohibe lo inline: ninguna pagina puede depender de eso.
         assert "<style" not in r.text and "style=" not in r.text and "onclick=" not in r.text, ruta
+
+
+def test_scripts_se_revalidan():
+    client = TestClient(create_app(Settings(database_url="postgresql://no-usado/x", secret_key="k" * 40)))
+    r = client.get("/index.js")
+    assert r.headers["cache-control"] == "no-cache"
+    assert client.get("/index.js", headers={"If-None-Match": r.headers["etag"]}).status_code == 304

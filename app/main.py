@@ -34,6 +34,15 @@ PUBLIC_PATHS = [
 ]
 
 
+class Estaticos(StaticFiles):
+    """La interfaz se revalida en cada carga (ETag): tras actualizar, nadie queda con un script viejo en cache."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     configure_logging()
@@ -87,6 +96,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Fotos de productos: las sube el administrador, validadas y con nombre aleatorio.
     settings.photos_dir.mkdir(parents=True, exist_ok=True)
     app.mount("/fotos", StaticFiles(directory=settings.photos_dir), name="fotos")
-    app.mount("/", StaticFiles(directory=static, html=True), name="static")
+    app.mount("/", Estaticos(directory=static, html=True), name="static")
 
     return app
