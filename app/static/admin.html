@@ -35,6 +35,7 @@
     <button class="btn" data-tab="mesas">Mesas</button>
     <button class="btn" data-tab="usuarios">Usuarios</button>
     <button class="btn" data-tab="reportes">Reportes</button>
+    <button class="btn" data-tab="api">API</button>
   </nav>
   <p id="error" class="error" role="alert"></p>
 
@@ -103,6 +104,27 @@
     <div id="r-vendidos" class="tarjeta"></div>
     <h2>Lotes que vencen en 7 días</h2>
     <div id="r-vencen" class="tarjeta"></div>
+  </section>
+
+  <section id="t-api" hidden>
+    <p class="muted">Claves para que otros sistemas (el bot de WhatsApp, un tablero) consulten JZCafe o carguen pedidos por <code>/api/v1</code>. La descripción de la API está en <a href="/api/v1/openapi.json">/api/v1/openapi.json</a>.</p>
+    <div id="clave-nueva" class="aviso" hidden>
+      <strong id="clave-nombre"></strong>
+      <p id="clave-valor" class="mono"></p>
+      <p>Copiala ahora: no se vuelve a mostrar. Si se pierde, revocala y generá otra.</p>
+    </div>
+    <div id="claves" class="tarjeta"></div>
+    <h2>Nueva clave</h2>
+    <form id="f-clave" class="tarjeta">
+      <label>Para qué es <input name="name" required maxlength="60" placeholder="Bot de WhatsApp"></label>
+      <label>Alcance
+        <select name="scope">
+          <option value="lectura">Solo lectura</option>
+          <option value="pedidos">Lectura y crear pedidos</option>
+        </select>
+      </label>
+      <button class="btn btn-p">Generar clave</button>
+    </form>
   </section>
 </main>
 

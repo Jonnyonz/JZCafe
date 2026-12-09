@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from app.auth import require_role
 from app.domain import local_today, suggested_discount
-from app.security import hash_table_token, image_extension, new_table_token
+from app.security import hash_api_key, hash_table_token, image_extension, new_api_key, new_table_token
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 ADMIN = require_role("admin")
@@ -32,6 +32,11 @@ class UserPatch(BaseModel):
 
 class TablePatch(BaseModel):
     active: bool
+
+
+class ApiKeyIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    scope: Literal["lectura", "pedidos"]
 
 
 class QrIn(BaseModel):
@@ -482,3 +487,47 @@ async def expiring(request: Request, days: int = 7, user: dict = Depends(ADMIN))
         }
         for r in rows
     ]
+
+
+@router.get("/api-keys")
+async def list_api_keys(request: Request, user: dict = Depends(ADMIN)) -> list[dict]:
+    rows = await request.app.state.pool.fetch(
+        "SELECT id, name, hint, scope, created_at, last_used_at, revoked_at FROM api_keys ORDER BY revoked_at NULLS FIRST, id"
+    )
+    return [
+        {
+            "id": r["id"],
+            "nombre": r["name"],
+            "pista": r["hint"],
+            "alcance": r["scope"],
+            "creada": r["created_at"].isoformat(),
+            "ultimo_uso": r["last_used_at"].isoformat() if r["last_used_at"] else None,
+            "revocada": r["revoked_at"].isoformat() if r["revoked_at"] else None,
+        }
+        for r in rows
+    ]
+
+
+@router.post("/api-keys", status_code=201)
+async def create_api_key(body: ApiKeyIn, request: Request, user: dict = Depends(ADMIN)) -> dict:
+    """Devuelve la clave una sola vez. Despues solo queda su hash."""
+    key = new_api_key()
+    row = await request.app.state.pool.fetchrow(
+        "INSERT INTO api_keys (name, key_hash, hint, scope, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        body.name,
+        hash_api_key(key),
+        key[:8] + "…",
+        body.scope,
+        user["id"],
+    )
+    return {"id": row["id"], "nombre": body.name, "clave": key}
+
+
+@router.post("/api-keys/{key_id}/revoke")
+async def revoke_api_key(key_id: int, request: Request, user: dict = Depends(ADMIN)) -> dict:
+    row = await request.app.state.pool.fetchrow(
+        "UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL RETURNING id", key_id
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Clave no encontrada o ya revocada.")
+    return {"ok": True}

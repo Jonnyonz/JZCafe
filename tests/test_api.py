@@ -371,3 +371,64 @@ def test_admin_listings_users_photo_and_qr(admin):
     assert unsafe(admin, "PATCH", f"/api/admin/users/{usuarios['mozo']['id']}", json={"active": False}).status_code == 200
     admin.cookies.clear()
     assert admin.post("/api/auth/login", json={"username": "mozo", "password": PASSWORD}).status_code == 401
+
+
+def test_api_v1_keys_scopes_reads_and_orders(admin):
+    cat = unsafe(admin, "POST", "/api/admin/categories", json={"name": "Cafe", "position": 1}).json()["id"]
+    prod = unsafe(
+        admin, "POST", "/api/admin/products", json={"category_id": cat, "name": "Espresso", "description": "", "price_cents": 2500}
+    ).json()["id"]
+    mesa = unsafe(admin, "POST", "/api/admin/tables", json={"name": "Mesa 1"}).json()["id"]
+    unsafe(admin, "POST", "/api/admin/ingredients", json={"name": "Cafe molido", "unit": "g"})
+
+    def key(scope):
+        r = unsafe(admin, "POST", "/api/admin/api-keys", json={"name": "prueba " + scope, "scope": scope})
+        assert r.status_code == 201, r.text
+        assert r.json()["clave"].startswith("jzc_")
+        return {"Authorization": "Bearer " + r.json()["clave"]}
+
+    lectura, pedidos = key("lectura"), key("pedidos")
+    listed = admin.get("/api/admin/api-keys").json()
+    assert [k["alcance"] for k in listed] == ["lectura", "pedidos"]
+    assert all("clave" not in k and k["pista"].startswith("jzc_") for k in listed)
+
+    api = anonymous(admin)  # sin cookie: la API no depende de la sesion
+    assert api.get("/api/v1/menu", headers={"Authorization": "Bearer jzc_inventada"}).status_code == 401
+    menu = api.get("/api/v1/menu", headers=lectura).json()
+    assert menu[0]["nombre"] == "Cafe" and menu[0]["productos"][0]["precio_centavos"] == 2500
+    assert api.get("/api/v1/mesas", headers=lectura).json() == [{"id": mesa, "nombre": "Mesa 1", "pedido_abierto": None}]
+    assert api.get("/api/v1/stock", headers=lectura).json()[0]["stock"] == 0
+
+    body = {"items": [{"client_item_id": str(uuid.uuid4()), "product_id": prod, "quantity": 2, "notes": "sin azucar"}]}
+    assert api.post(f"/api/v1/mesas/{mesa}/pedidos", json=body, headers=lectura).status_code == 403
+    assert api.post("/api/v1/mesas/9999/pedidos", json=body, headers=pedidos).status_code == 404
+    created = api.post(f"/api/v1/mesas/{mesa}/pedidos", json=body, headers=pedidos)
+    assert created.status_code == 201, created.text
+    order = created.json()["pedido"]
+    assert created.json()["items_nuevos"] == 1
+    again = api.post(f"/api/v1/mesas/{mesa}/pedidos", json=body, headers=pedidos).json()
+    assert again == {"pedido": order, "items_nuevos": 0}
+
+    detail = api.get(f"/api/v1/pedidos/{order}", headers=lectura).json()
+    assert detail["origen"] == "api" and detail["estado"] == "abierta" and detail["total_centavos"] == 5000
+    assert detail["items"][0]["estado"] == "pendiente" and detail["items"][0]["notas"] == "sin azucar"
+    assert api.get("/api/v1/cocina", headers=lectura).json()[0]["producto"] == "Espresso"
+    page = api.get("/api/v1/pedidos?estado=abierta&limit=1", headers=lectura).json()
+    assert [p["id"] for p in page["pedidos"]] == [order] and page["siguiente"] == order
+    assert api.get(f"/api/v1/pedidos?after={order}", headers=lectura).json() == {"pedidos": [], "siguiente": None}
+    assert api.get("/api/v1/pedidos/9999", headers=lectura).status_code == 404
+
+    login(admin, "admin")
+    assert unsafe(admin, "POST", f"/api/staff/orders/{order}/close", json={"payment_method": "efectivo"}).status_code == 200
+    sales = admin.get("/api/v1/reportes/ventas", headers=lectura).json()
+    assert sales["cuentas"] == 1 and sales["total_centavos"] == 5000
+    assert sales["por_medio_de_pago"] == [{"medio_de_pago": "efectivo", "cuentas": 1, "total_centavos": 5000}]
+    assert sales["por_producto"][0]["unidades"] == 2
+    assert admin.get("/api/v1/reportes/ventas?desde=2026-02-01&hasta=2026-01-01", headers=lectura).status_code == 400
+
+    schema = admin.get("/api/v1/openapi.json").json()
+    assert "/api/v1/mesas/{mesa_id}/pedidos" in schema["paths"] and "/api/admin/users" not in schema["paths"]
+
+    assert unsafe(admin, "POST", f"/api/admin/api-keys/{listed[0]['id']}/revoke").status_code == 200
+    assert admin.get("/api/v1/menu", headers=lectura).status_code == 401
+    assert admin.get("/api/v1/menu", headers=pedidos).status_code == 200

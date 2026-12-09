@@ -8,6 +8,17 @@ import threading
 import time
 from collections import defaultdict, deque
 
+API_KEY_PREFIX = "jzc_"
+
+
+def new_api_key() -> str:
+    return API_KEY_PREFIX + secrets.token_urlsafe(32)
+
+
+def hash_api_key(key: str) -> str:
+    # SHA-256 sin sal alcanza: la clave es aleatoria de 256 bits, no una contrasena elegida por alguien.
+    return hashlib.sha256(key.encode()).hexdigest()
+
 
 def new_table_token() -> str:
     """Token aleatorio para el QR de una mesa. Se muestra una sola vez."""

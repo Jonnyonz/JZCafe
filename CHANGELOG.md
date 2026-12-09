@@ -1,5 +1,20 @@
 # Cambios
 
+## 0.3.0 — 2026-12-09
+
+API para integraciones, con la misma forma que la del resto de la Suite.
+
+- **`/api/v1`** con claves `Authorization: Bearer jzc_...`, sin sesión ni CSRF. Errores como `{"detail": ...}`,
+  importes en centavos, descripción en `/api/v1/openapi.json`.
+- **Consultas**: `GET /menu`, `/mesas`, `/pedidos` (filtros `estado` y `mesa`, paginado con `after` y `limit`),
+  `/pedidos/{id}`, `/cocina`, `/stock` y `/reportes/ventas?desde&hasta` (por medio de pago y por producto).
+- **Crear pedidos**: `POST /mesas/{id}/pedidos`. Va a cocina y descuenta stock igual que un pedido del camarero;
+  el precio lo pone el servidor y reenviar el mismo `client_item_id` no duplica. Las cuentas abiertas así quedan
+  con origen `api`.
+- **Claves** desde Administración, pestaña *API*: alcance *solo lectura* o *lectura y pedidos*. La clave se
+  muestra una sola vez (se guarda solo su hash), se ve cuándo se usó por última vez y se puede revocar.
+- Límite de 120 llamadas por minuto por clave.
+
 ## 0.2.2 — 2026-12-09
 
 - **La interfaz ya no queda vieja en el navegador después de actualizar**: las páginas y los scripts se sirven con

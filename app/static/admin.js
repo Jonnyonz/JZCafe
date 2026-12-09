@@ -190,9 +190,29 @@ async function verReportes() {
   'Nada vence en los próximos 7 días.');
 }
 
+// --- API ---
+
+const ALCANCES = { lectura: 'Solo lectura', pedidos: 'Lectura y pedidos' };
+const cuando = iso => new Date(iso).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' });
+
+async function verApi() {
+  const claves = await leer('/api-keys');
+  lista('claves', claves.map(c => h('div', { className: 'fila' },
+    h('span', { className: 'nombre' },
+      h('strong', {}, c.nombre),
+      h('span', { className: 'muted desc' }, c.ultimo_uso ? 'Último uso: ' + cuando(c.ultimo_uso) : 'Sin usar')),
+    h('span', { className: 'mono' }, c.pista),
+    h('span', { className: 'muted' }, ALCANCES[c.alcance]),
+    h('span', { className: 'badge ' + (c.revocada ? 'b-ne' : 'b-ok') }, c.revocada ? 'Revocada' : 'Activa'),
+    c.revocada ? '' : boton('Revocar', async () => {
+      if (!confirm(`Lo que use la clave "${c.nombre}" va a dejar de funcionar. ¿Revocarla?`)) return false;
+      await adm(`/api-keys/${c.id}/revoke`);
+    }, 'btn-dg-o'))), 'Todavía no hay claves.');
+}
+
 // --- Pestañas y formularios fijos ---
 
-const VISTAS = { menu: verMenu, stock: verStock, mesas: verMesas, usuarios: verUsuarios, reportes: verReportes };
+const VISTAS = { menu: verMenu, stock: verStock, mesas: verMesas, usuarios: verUsuarios, reportes: verReportes, api: verApi };
 const cargar = () => VISTAS[tab]();
 
 function mostrar(cual) {
@@ -202,6 +222,7 @@ function mostrar(cual) {
     $('t-' + b.dataset.tab).hidden = b.dataset.tab !== tab;
   }
   $('qr').hidden = true;
+  $('clave-nueva').hidden = true;
   return hacer(cargar);
 }
 for (const b of $('tabs').children) b.onclick = () => mostrar(b.dataset.tab);
@@ -212,6 +233,12 @@ alEnviar('f-producto', d => adm('/products', {
 }));
 alEnviar('f-insumo', d => adm('/ingredients', d));
 alEnviar('f-usuario', d => adm('/users', d));
+alEnviar('f-clave', async d => {
+  const clave = await adm('/api-keys', d);
+  $('clave-nombre').textContent = clave.nombre;
+  $('clave-valor').textContent = clave.clave;
+  $('clave-nueva').hidden = false;
+});
 alEnviar('f-mesa', async d => {
   const mesa = await adm('/tables', d);
   await mostrarQr(mesa.nombre, mesa.token_qr);

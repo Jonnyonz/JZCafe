@@ -8,6 +8,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
+from fastapi.openapi.utils import get_openapi
 from fastapi.staticfiles import StaticFiles
 from jztech_core import (
     SecurityHeadersMiddleware,
@@ -18,7 +19,7 @@ from jztech_core import (
 
 from app.config import Settings, load_settings
 from app.db import create_pool, migrate
-from app.routers import admin, auth_routes, kitchen, public, staff
+from app.routers import admin, auth_routes, kitchen, public, staff, v1
 from app.security import RateLimiter
 
 # Rutas sin sesion. Cualquier otra debe depender de current_user (lo verifica el test de denegar por defecto).
@@ -31,7 +32,10 @@ PUBLIC_PATHS = [
     "/api/public/tables/{token}/order",
     "/jz/suite.css",
     "/m/{token}",
+    "/api/v1/openapi.json",
 ]
+# Rutas de la API de integraciones: no usan sesion, las protege la clave Bearer (app.routers.v1.api_key).
+API_PATHS = [route.path for route in v1.router.routes]
 
 
 class Estaticos(StaticFiles):
@@ -70,6 +74,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.login_limiter = RateLimiter(limit=5, window_seconds=15 * 60)
     # Pedidos desde QR: 30 por minuto por IP.
     app.state.order_limiter = RateLimiter(limit=30, window_seconds=60)
+    # API de integraciones: 120 llamadas por minuto por clave.
+    app.state.api_limiter = RateLimiter(limit=120, window_seconds=60)
 
     app.add_middleware(SecurityHeadersMiddleware, hsts=settings.cookie_secure)
     install_generic_error_handler(app, "jzcafe")
@@ -84,6 +90,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(staff.router)
     app.include_router(kitchen.router)
     app.include_router(admin.router)
+    app.include_router(v1.router)
+
+    api_schema = get_openapi(
+        title="JZCafe API",
+        version="v1",
+        description="API para integraciones. Cada llamada lleva `Authorization: Bearer jzc_...`; "
+        "la clave se genera en Administración, pestaña API. Importes en centavos; errores como `{\"detail\": ...}`.",
+        routes=v1.router.routes,
+    )
+
+    @app.get("/api/v1/openapi.json", include_in_schema=False)
+    async def openapi_v1() -> dict:
+        return api_schema
 
     # Interfaz web: solo archivos estaticos, sin datos. Va al final para no tapar /api.
     static = Path(__file__).parent / "static"

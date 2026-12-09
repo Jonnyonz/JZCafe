@@ -110,6 +110,27 @@ En producción se instala con uno de los instaladores (ver *Instalación en un s
 
 **Fotos.** Se suben desde Administración, de a una por producto: JPG, PNG o WebP de hasta 2 MB. Quedan en `PHOTOS_DIR` (por defecto `data/fotos`), que hay que incluir en los respaldos.
 
+## API para integraciones
+
+Para el bot de WhatsApp, tableros u otros sistemas. Las claves se generan en Administración, pestaña *API*, con alcance *solo lectura* o *lectura y pedidos*; se muestran una sola vez y se pueden revocar.
+
+```bash
+curl -H "Authorization: Bearer jzc_..." https://<servidor>/api/v1/menu
+```
+
+| Ruta | Qué devuelve |
+|---|---|
+| `GET /api/v1/menu` | Productos visibles por categoría |
+| `GET /api/v1/mesas` | Mesas activas y su cuenta abierta |
+| `GET /api/v1/pedidos` | Cuentas; filtros `estado`, `mesa`; paginado con `after` y `limit` |
+| `GET /api/v1/pedidos/{id}` | Una cuenta con sus items y estados |
+| `POST /api/v1/mesas/{id}/pedidos` | Manda items a cocina (alcance *pedidos*) |
+| `GET /api/v1/cocina` | Items pendientes en cocina |
+| `GET /api/v1/stock` | Stock por insumo y próximo vencimiento |
+| `GET /api/v1/reportes/ventas` | Ventas entre `desde` y `hasta`, por medio de pago y por producto |
+
+La descripción completa (campos y tipos) está en `/api/v1/openapi.json`, que es pública. Los errores salen como `{"detail": "..."}` y los importes en centavos. Para crear un pedido, cada item lleva un `client_item_id` (UUID) generado por quien llama: ante un corte se reenvía lo mismo y no se duplica. Límite: 120 llamadas por minuto por clave.
+
 ## Pruebas
 
 ```bash
@@ -149,7 +170,7 @@ app/
   printing.py      comanda de cocina por impresora de red
   static/          interfaz web (una página y un módulo JS por pantalla)
   main.py          fábrica de la aplicación
-  routers/         rutas: auth, public (QR), staff (mesa), kitchen, admin
+  routers/         rutas: auth, public (QR), staff (mesa), kitchen, admin, v1 (API de integraciones)
 migrations/        esquema SQL versionado
 install.sh         instalador y actualizador con Docker (Dockerfile, compose.yml)
 install-native.sh  instalador nativo; tools/jzcafe-actualizar es su actualizador
