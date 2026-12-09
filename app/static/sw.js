@@ -12,8 +12,10 @@ self.addEventListener('fetch', e => {
   if (url.pathname.startsWith('/api/') && !API_SIN_CONEXION.includes(url.pathname)) return;
   // Las paginas de mesa llevan el token del QR en la direccion: no se guardan.
   if (url.pathname.startsWith('/m/')) return;
+  // 'no-cache' obliga a revalidar con el servidor: sin eso, una copia vieja que el navegador todavia
+  // considere vigente (por ejemplo, guardada por un proxy que le puso vencimiento) se serviria como buena.
   e.respondWith(
-    fetch(e.request).then(r => {
+    fetch(e.request, { cache: 'no-cache' }).then(r => {
       if (r.ok) {
         const copia = r.clone();
         caches.open(CACHE).then(c => c.put(e.request, copia));

@@ -1,5 +1,12 @@
 # Cambios
 
+## 0.4.1 — 2026-12-09
+
+- **Corregido: el Inicio quedaba en blanco al volver desde otra pantalla** en navegadores que conservaban una copia
+  vieja de los scripts (guardada cuando un proxy les ponía vencimiento). El respaldo sin conexión del camarero
+  pedía los archivos sin obligar a revalidarlos, así que esa copia se usaba como buena; solo Ctrl+F5 la salteaba.
+  Ahora siempre revalida con el servidor.
+
 ## 0.4.0 — 2026-12-09
 
 Rediseño de toda la interfaz con el sistema visual de la Suite (el de JZPass y Tracker360). No cambia el servidor.
