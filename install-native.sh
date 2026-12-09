@@ -339,7 +339,7 @@ if [ "$ADMINS" = "0" ] && [ -n "$SETUP_TOKEN" ]; then
   echo ""
   echo "Falta crear el primer administrador. Token de configuracion inicial (SETUP_TOKEN):"
   echo "  $SETUP_TOKEN"
-  echo "Crearlo desde este servidor (clave de 12 caracteres o mas):"
+  echo "Crearlo entrando a la app desde el navegador (pide este token), o desde este servidor:"
   echo "  curl -X POST http://$LOCAL:$APP_PORT/api/setup -H 'Content-Type: application/json' \\"
   echo "    -d '{\"setup_token\":\"$SETUP_TOKEN\",\"username\":\"admin\",\"password\":\"UNA-CLAVE-LARGA\"}'"
   echo "Despues, vaciar el token: dejar SETUP_TOKEN= en $ENV_FILE y correr: sudo systemctl restart $SERVICE"

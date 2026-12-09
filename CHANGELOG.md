@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.2.1 — 2026-12-09
+
+- **Configuración inicial en pantalla**: en una instalación nueva, sin usuarios, la página de inicio muestra un
+  formulario para crear el primer administrador con el token del instalador. Antes aparecía el login, que no
+  tenía con quién ingresar, y el administrador solo se podía crear con un comando.
+
 ## 0.2.0 — 2026-12-09
 
 Instaladores, como el resto de la Suite. No cambia el código de la aplicación.

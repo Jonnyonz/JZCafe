@@ -11,10 +11,22 @@
 
 <form id="acceso" class="tarjeta centro" hidden>
   <h1>JZCafe</h1>
+  <p id="creado" class="aviso" hidden>Administrador creado. Ya podés ingresar. Después vaciá <code>SETUP_TOKEN</code> en la configuración del servidor y reiniciá la app.</p>
   <label>Usuario <input id="usuario" autocomplete="username" required minlength="3" maxlength="40"></label>
   <label>Clave <input id="clave" type="password" autocomplete="current-password" required maxlength="200"></label>
   <p id="error" class="error" role="alert"></p>
   <button class="btn btn-p">Ingresar</button>
+</form>
+
+<form id="configuracion" class="tarjeta centro" hidden>
+  <h1>Configuración inicial</h1>
+  <p class="muted">Todavía no hay usuarios. Creá el primer administrador con el token que mostró el instalador (<code>SETUP_TOKEN</code>).</p>
+  <label>Token de configuración <input id="c-token" type="password" autocomplete="off" required maxlength="200"></label>
+  <label>Usuario <input id="c-usuario" autocomplete="username" required minlength="3" maxlength="40" pattern="[A-Za-z0-9_.\-]+" title="Letras, números, punto, guion y guion bajo"></label>
+  <label>Clave (12 caracteres o más) <input id="c-clave" type="password" autocomplete="new-password" required minlength="12" maxlength="200"></label>
+  <label>Repetir la clave <input id="c-clave2" type="password" autocomplete="new-password" required maxlength="200"></label>
+  <p id="c-error" class="error" role="alert"></p>
+  <button class="btn btn-p">Crear administrador</button>
 </form>
 
 <div id="inicio" hidden>

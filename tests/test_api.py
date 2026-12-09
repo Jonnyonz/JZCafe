@@ -104,6 +104,7 @@ def anonymous(client):
 
 def test_setup_only_once_and_only_with_token(app):
     with TestClient(app) as client:
+        assert client.get("/api/setup").json() == {"pendiente": True}
         bad = client.post(
             "/api/setup",
             json={"setup_token": "equivocado-xxxxxxxxxxxxxxxxxxxx", "username": "admin", "password": PASSWORD},
@@ -119,6 +120,7 @@ def test_setup_only_once_and_only_with_token(app):
             json={"setup_token": SETUP_TOKEN, "username": "otro", "password": PASSWORD},
         )
         assert again.status_code == 409
+        assert client.get("/api/setup").json() == {"pendiente": False}
 
 
 def test_protected_routes_need_session_and_csrf(admin):

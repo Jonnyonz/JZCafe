@@ -111,7 +111,7 @@ for i in $(seq 1 30); do
             echo ""
             echo "  Falta crear el primer administrador. Token de configuracion inicial (SETUP_TOKEN):"
             echo "    $TOKEN"
-            echo "  Crearlo desde este servidor (clave de 12 caracteres o mas):"
+            echo "  Crearlo entrando a la app desde el navegador (pide este token), o desde este servidor:"
             echo "    curl -X POST http://127.0.0.1:${PUERTO}/api/setup -H 'Content-Type: application/json' \\"
             echo "      -d '{\"setup_token\":\"$TOKEN\",\"username\":\"admin\",\"password\":\"UNA-CLAVE-LARGA\"}'"
             echo "  Despues, vaciar el token: dejar SETUP_TOKEN= en $PWD/.env y correr: docker compose up -d"

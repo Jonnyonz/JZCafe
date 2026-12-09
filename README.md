@@ -45,7 +45,7 @@ sudo ./install-native.sh                      # opcionales: JZCAFE_DOMAIN, JZCAF
 
 Se puede volver a correr: no pisa los secretos ni lo cargado a mano en el `.env`. Para actualizar: `sudo jzcafe-actualizar` (`--buscar` solo avisa si hay versión nueva, `--volver` vuelve a la anterior). Antes de cambiar respalda la base y las fotos, y si la versión nueva no responde vuelve sola a la anterior.
 
-**Primer administrador.** Los dos instaladores generan `SETUP_TOKEN`, lo muestran al terminar junto con el comando `curl` para crear el administrador (`POST /api/setup`), y avisan cómo vaciarlo después. Con el token vacío esa ruta queda deshabilitada.
+**Primer administrador.** Los dos instaladores generan `SETUP_TOKEN`, lo muestran al terminar y avisan cómo vaciarlo después. Mientras no haya usuarios, la página de inicio muestra el formulario *Configuración inicial* (token, usuario y clave); también se puede crear con el comando `curl` que muestra el instalador (`POST /api/setup`). Con el token vacío esa ruta queda deshabilitada.
 
 **Respaldos.** Hay que guardar dos cosas: la base y las fotos. Los instaladores las respaldan juntas en cada actualización; para un respaldo periódico, copiar esas dos cosas fuera del servidor.
 

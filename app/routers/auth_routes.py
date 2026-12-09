@@ -87,6 +87,15 @@ async def logout(request: Request, response: Response, user: dict = Depends(curr
     return {"ok": True}
 
 
+@router.get("/setup")
+async def setup_status(request: Request) -> dict:
+    """Dice si falta crear el primer administrador, para que la pagina de inicio muestre el formulario."""
+    app = request.app
+    if not app.state.settings.setup_token:
+        return {"pendiente": False}
+    return {"pendiente": not await app.state.pool.fetchval("SELECT EXISTS (SELECT 1 FROM users)")}
+
+
 @router.post("/setup", status_code=201)
 async def setup(body: SetupIn, request: Request) -> dict:
     """Crea el primer administrador. Solo funciona con SETUP_TOKEN configurado y sin usuarios."""
