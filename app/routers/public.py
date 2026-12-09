@@ -6,14 +6,17 @@ Estas rutas no devuelven datos de otras mesas ni de la caja.
 
 from __future__ import annotations
 
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
 from jztech_core.net import real_ip
 from pydantic import BaseModel, Field
 
+from app.options import opts
+
 from app import services
-from app.domain import MAX_ITEMS_PER_REQUEST, MAX_QTY_PER_ITEM, Diet
+from app.domain import MAX_ITEMS_PER_REQUEST, MAX_QTY_PER_ITEM
 from app.printing import print_kitchen
 from app.security import hash_table_token
 
@@ -25,7 +28,7 @@ class ItemIn(BaseModel):
     product_id: int = Field(ge=1)
     quantity: int = Field(ge=1, le=MAX_QTY_PER_ITEM)
     notes: str = Field(default="", max_length=200)
-    diet: list[Diet] = Field(default_factory=list, max_length=3)
+    diet: list[Annotated[str, Field(min_length=1, max_length=30)]] = Field(default_factory=list, max_length=12)
 
 
 class OrderIn(BaseModel):
@@ -36,7 +39,11 @@ async def _table_by_token(request: Request, token: str) -> dict:
     if not 20 <= len(token) <= 64:
         raise HTTPException(status_code=404, detail="Mesa no encontrada.")
     row = await request.app.state.pool.fetchrow(
-        "SELECT id, name FROM tables WHERE token_hash = $1 AND active",
+        """
+        SELECT COALESCE(p.id, t.id) AS id, COALESCE(p.name, t.name) AS name
+        FROM tables t LEFT JOIN tables p ON p.id = t.merged_into AND p.active
+        WHERE t.token_hash = $1 AND t.active
+        """,
         hash_table_token(token),
     )
     if row is None:
@@ -68,7 +75,12 @@ async def menu(token: str, request: Request) -> dict:
                 "foto": f"/fotos/{r['photo']}" if r["photo"] else None,
             }
         )
-    return {"mesa": table["name"], "categorias": list(categorias.values())}
+    o = opts(request)
+    return {
+        "mesa": table["name"],
+        "categorias": list(categorias.values()),
+        "config": o.model_dump(include={"nombre_local", "moneda", "dietas", "max_cantidad", "max_lineas"}),
+    }
 
 
 @router.post("/tables/{token}/orders", status_code=201)
@@ -88,6 +100,7 @@ async def create_order(token: str, body: OrderIn, request: Request) -> dict:
                 [item.model_dump() for item in body.items],
                 status="pendiente",
                 user_id=None,
+                opts=opts(request),
             )
     print_kitchen(app, created)
     return {"pedido": order_id, "items_nuevos": len(created)}

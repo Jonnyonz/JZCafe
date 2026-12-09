@@ -102,6 +102,8 @@ En producción se instala con uno de los instaladores (ver *Instalación en un s
 | `/camarero.html` | camarero, admin | Mesas, pedido, anular, entregar, cerrar y ticket |
 | `/cocina.html` | cocina, admin | Comandas pendientes, marcar lista |
 | `/reservas.html` | camarero, admin | Agenda de reservas por día: alta, mesa, llegó, no vino, cancelar |
+
+**Configuración del local.** Lo que cambia de un lugar a otro (nombre, moneda, medios de pago, restricciones alimentarias, tiempos de cocina y de reservas, límites de pedido, avisos de vencimiento) se edita en Administración, pestaña *Configuración*, y se guarda en la base. La zona horaria va en `TIMEZONE` del `.env`.
 | `/admin.html` | admin | Menú, recetas, fotos, stock, mesas (QR), usuarios y reportes |
 | `/m/<token>` | cliente | Menú de la mesa, pedido y su estado. Es la dirección que lleva el QR |
 
@@ -115,7 +117,7 @@ En producción se instala con uno de los instaladores (ver *Instalación en un s
 
 ## API para integraciones
 
-Para el bot de WhatsApp, tableros u otros sistemas. Las claves se generan en Administración, pestaña *API*, con alcance *solo lectura* o *lectura y pedidos*; se muestran una sola vez y se pueden revocar.
+Para el bot de WhatsApp, tableros u otros sistemas. Las claves se generan en Administración, pestaña *API*, con alcance *solo lectura*, *lectura y pedidos* o *lectura y reservas*; se muestran una sola vez y se pueden revocar.
 
 ```bash
 curl -H "Authorization: Bearer jzc_..." https://<servidor>/api/v1/menu
@@ -124,11 +126,15 @@ curl -H "Authorization: Bearer jzc_..." https://<servidor>/api/v1/menu
 | Ruta | Qué devuelve |
 |---|---|
 | `GET /api/v1/menu` | Productos visibles por categoría |
-| `GET /api/v1/mesas` | Mesas activas y su cuenta abierta |
+| `GET /api/v1/mesas` | Mesas activas con sus asientos, a cuál están unidas y su cuenta abierta |
 | `GET /api/v1/pedidos` | Cuentas; filtros `estado`, `mesa`; paginado con `after` y `limit` |
 | `GET /api/v1/pedidos/{id}` | Una cuenta con sus items y estados |
 | `POST /api/v1/mesas/{id}/pedidos` | Manda items a cocina (alcance *pedidos*) |
 | `GET /api/v1/cocina` | Items pendientes en cocina |
+| `GET /api/v1/reservas` | Reservas de un día (`dia`), opcionalmente de un `telefono` |
+| `POST /api/v1/reservas` | Crea una reserva, pendiente o confirmada (alcance *reservas*) |
+| `POST /api/v1/reservas/{id}/confirmar` | Confirma una pendiente (alcance *reservas*) |
+| `POST /api/v1/reservas/{id}/cancelar` | Cancela una reserva (alcance *reservas*) |
 | `GET /api/v1/stock` | Stock por insumo y próximo vencimiento |
 | `GET /api/v1/reportes/ventas` | Ventas entre `desde` y `hasta`, por medio de pago y por producto |
 
@@ -199,7 +205,7 @@ Hecho:
 
 Pendiente:
 
-- Reservas, segunda etapa: que el cliente reserve solo, confirmación y recordatorio por WhatsApp, enlace de cancelación y reservas en la API. Hoy las carga el personal desde `/reservas.html`.
+- Reservas: página para que el cliente reserve solo y enlace de cancelación. Hoy las carga el personal desde `/reservas.html` o entran por la API (por ejemplo, un asistente de WhatsApp), que también confirma y cancela.
 - Facturación electrónica (segunda etapa, con JZBill).
 
 ## Licencia

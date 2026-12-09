@@ -17,7 +17,8 @@ let mesas = [];
 let editando = null; // reserva que se esta editando en el formulario; null = alta
 
 const opcionesMesa = elegida => [h('option', { value: '' }, 'Sin asignar'),
-  ...mesas.map(m => h('option', { value: m.id, selected: m.id === elegida }, m.nombre))];
+  ...mesas.filter(m => !m.unida_a || m.id === elegida).map(m => h('option', { value: m.id, selected: m.id === elegida },
+    `${m.nombre} · ${m.asientos} asientos${m.unidas.length ? ' (con ' + m.unidas.join(', ') + ')' : ''}`))];
 
 const cambiar = (id, cuerpo) => hacer(async () => {
   // Se repinta siempre: si el cambio fue rechazado, el selector de mesa tiene que volver a lo que quedo guardado.

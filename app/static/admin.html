@@ -34,6 +34,7 @@
     <button class="btn" data-tab="usuarios">Usuarios</button>
     <button class="btn" data-tab="reportes">Reportes</button>
     <button class="btn" data-tab="api">API</button>
+    <button class="btn" data-tab="config">Configuración</button>
   </nav>
   <p id="error" class="error" role="alert"></p>
 
@@ -76,6 +77,7 @@
     <h2>Nueva mesa</h2>
     <form id="f-mesa" class="tarjeta">
       <label>Nombre <input name="name" required maxlength="40" placeholder="Mesa 7"></label>
+      <label>Asientos <input name="seats" type="number" min="1" max="99" value="4" required inputmode="numeric"></label>
       <button class="btn btn-p">Agregar mesa y ver su QR</button>
     </form>
   </section>
@@ -100,12 +102,12 @@
   <section id="t-reportes" hidden>
     <h2>Más vendidos (30 días)</h2>
     <div id="r-vendidos" class="tarjeta"></div>
-    <h2>Lotes que vencen en 7 días</h2>
+    <h2 id="r-vencen-titulo">Lotes por vencer</h2>
     <div id="r-vencen" class="tarjeta"></div>
   </section>
 
   <section id="t-api" hidden>
-    <p class="muted">Claves para que otros sistemas (el bot de WhatsApp, un tablero) consulten JZCafe o carguen pedidos por <code>/api/v1</code>. La descripción de la API está en <a href="/api/v1/openapi.json">/api/v1/openapi.json</a>.</p>
+    <p class="muted">Claves para que otros sistemas (el bot de WhatsApp, un tablero) consulten JZCafe, carguen pedidos o manejen reservas por <code>/api/v1</code>. La descripción de la API está en <a href="/api/v1/openapi.json">/api/v1/openapi.json</a>.</p>
     <div id="clave-nueva" class="aviso" hidden>
       <strong id="clave-nombre"></strong>
       <p id="clave-valor" class="mono"></p>
@@ -119,9 +121,52 @@
         <select name="scope">
           <option value="lectura">Solo lectura</option>
           <option value="pedidos">Lectura y crear pedidos</option>
+          <option value="reservas">Lectura y reservas</option>
         </select>
       </label>
       <button class="btn btn-p">Generar clave</button>
+    </form>
+  </section>
+
+  <section id="t-config" hidden>
+    <p class="muted">Cómo trabaja este local. Los cambios rigen desde el próximo pedido; lo ya cargado no se modifica.</p>
+    <form id="f-config" class="tarjeta config">
+      <h2>Local</h2>
+      <div class="campos">
+        <label>Nombre del local <input name="nombre_local" required maxlength="60"></label>
+        <label>Moneda (código de 3 letras) <input name="moneda" required pattern="[A-Z]{3}" maxlength="3" placeholder="ARS"></label>
+      </div>
+      <h2>Pedidos</h2>
+      <div class="campos">
+        <label>Unidades máximas por producto <input name="max_cantidad" type="number" min="1" max="99" required></label>
+        <label>Productos distintos por envío <input name="max_lineas" type="number" min="1" max="50" required></label>
+      </div>
+      <h3>Medios de pago</h3>
+      <div id="c-medios"></div>
+      <h3>Restricciones alimentarias</h3>
+      <p class="muted">Las que piden detalle obligan a escribir una aclaración (por ejemplo, a qué es la alergia).</p>
+      <div id="c-dietas"></div>
+      <h2>Cocina</h2>
+      <div class="campos">
+        <label>Minutos de espera para el aviso ámbar <input name="cocina_aviso_min" type="number" min="1" max="240" required></label>
+        <label>Minutos de espera para el aviso rojo <input name="cocina_demora_min" type="number" min="1" max="240" required></label>
+      </div>
+      <h2>Reservas</h2>
+      <div class="campos">
+        <label>Duración del turno de una mesa (minutos) <input name="reserva_turno_min" type="number" min="15" max="600" required></label>
+        <label>Avisar en Mesas con esta anticipación (minutos) <input name="reserva_aviso_min" type="number" min="0" max="1440" required></label>
+        <label>Plazo para confirmar una reserva pendiente (minutos) <input name="reserva_espera_min" type="number" min="5" max="1440" required></label>
+      </div>
+      <h2>Stock</h2>
+      <div class="campos">
+        <label>Avisar vencimientos con esta anticipación (días) <input name="vencimiento_aviso_dias" type="number" min="0" max="60" required></label>
+      </div>
+      <h3>Descuento sugerido según los días que faltan para vencer</h3>
+      <div id="c-descuentos"></div>
+      <div class="acciones">
+        <button class="btn btn-p">Guardar configuración</button>
+        <span id="config-ok" class="badge b-ok" hidden>Guardado</span>
+      </div>
     </form>
   </section>
 </main>

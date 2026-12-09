@@ -9,8 +9,17 @@ export function h(tag, props = {}, ...hijos) {
   return e;
 }
 
+// Opciones del local (Administracion, Configuracion). Llegan con la sesion o, para el cliente del QR, con el menu;
+// hasta entonces valen estas, que son las mismas que trae el servidor por defecto.
+export let config = {
+  nombre_local: 'JZCafe', moneda: 'ARS', cocina_aviso_min: 8, cocina_demora_min: 15, max_cantidad: 20, max_lineas: 20,
+  vencimiento_aviso_dias: 7, medios_de_pago: ['Efectivo', 'Tarjeta', 'Mercado Pago', 'Transferencia'],
+  dietas: [{ nombre: 'Sin TACC', detalle: false }, { nombre: 'Sin azúcar', detalle: false }, { nombre: 'Alergia', detalle: true }],
+};
+export const usarConfig = nueva => { config = { ...config, ...nueva }; };
+
 export const plata = centavos =>
-  (centavos / 100).toLocaleString('es-AR', { style: 'currency', currency: 'ARS' });
+  (centavos / 100).toLocaleString('es-AR', { style: 'currency', currency: config.moneda });
 
 // crypto.randomUUID solo existe en HTTPS; en la red local por HTTP se arma con getRandomValues.
 export function uuid() {
@@ -40,8 +49,12 @@ export async function api(ruta, metodo = 'GET', cuerpo) {
   const datos = await r.json().catch(() => ({}));
   if (!r.ok) {
     // El codigo HTTP viaja en el error: la cola sin conexion lo usa para saber si conviene reintentar.
+    // Un dato que no pasa la validacion llega como lista: se muestra que campo y por que.
+    const detalle = Array.isArray(datos.detail)
+      ? datos.detail.map(d => `${d.loc?.slice(1).join(' › ') ?? ''}: ${d.msg}`).join(' · ')
+      : datos.detail;
     throw Object.assign(
-      new Error(typeof datos.detail === 'string' ? datos.detail : 'No se pudo completar la operación.'),
+      new Error(typeof detalle === 'string' && detalle ? detalle : 'No se pudo completar la operación.'),
       { status: r.status });
   }
   return datos;
@@ -52,6 +65,7 @@ export async function sesion() {
   try {
     const yo = await api('/auth/me');
     csrf = yo.csrf_token;
+    usarConfig(yo.config);
     return yo;
   } catch {
     return null;
@@ -75,6 +89,7 @@ const ICONOS = {
   lista: 'M4 6h16M4 12h16M4 18h16',
   volver: 'M19 12H5M11 6l-6 6 6 6',
   reservas: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h3',
+  config: 'M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4M14 4v4M6 10v4M12 16v4',
   taza: 'M5 8h12v5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM17 9h1.5a2.5 2.5 0 0 1 0 5H17M8 2v3M12 2v3M4 21h14',
 };
 const SVG = 'http://www.w3.org/2000/svg';
@@ -93,17 +108,18 @@ export const PANTALLAS = [
   { href: '/camarero.html', nombre: 'Mesas', icono: 'mesas', detalle: 'Tomar pedidos y cerrar cuentas', roles: ['camarero', 'admin'] },
   { href: '/cocina.html', nombre: 'Cocina', icono: 'cocina', detalle: 'Comandas pendientes', roles: ['cocina', 'admin'] },
   { href: '/reservas.html', nombre: 'Reservas', icono: 'reservas', detalle: 'Agenda del día y mesas reservadas', roles: ['camarero', 'admin'] },
-  { href: '/admin.html', nombre: 'Administración', icono: 'menu', detalle: 'Menú, stock, mesas, usuarios y reportes', roles: ['admin'] },
+  { href: '/admin.html', nombre: 'Administración', icono: 'menu', detalle: 'Menú, stock, mesas, usuarios, reportes y configuración', roles: ['admin'] },
 ];
 // Secciones de administracion: cada una es una pestaña de admin.html, que se elige con la parte #... de la direccion.
-// Restricciones alimentarias de un item: las mismas claves que valida el servidor.
-export const DIETAS = [['sin_tacc', 'Sin TACC'], ['sin_azucar', 'Sin azúcar'], ['alergia', 'Alergia']];
-const NOMBRE_DIETA = Object.fromEntries(DIETAS);
-export const etiquetasDieta = (lista = []) => lista.map(d => h('span', { className: 'badge b-dg' }, NOMBRE_DIETA[d] ?? d));
+// Restricciones alimentarias de un item: la lista es una opcion del local y viaja por nombre.
+export const etiquetasDieta = (lista = []) => lista.map(d => h('span', { className: 'badge b-dg' }, d));
+// La primera restriccion de la lista que exige aclaracion (por ejemplo, a que es la alergia), o undefined.
+export const pideDetalle = lista => lista.find(d => config.dietas.find(x => x.nombre === d)?.detalle);
 
-// Casillas para marcar las restricciones de un item. `elegidas()` devuelve las claves tildadas.
+// Casillas para marcar las restricciones de un item. `elegidas()` devuelve los nombres tildados.
+// Se arma con las opciones ya cargadas: llamarla despues de iniciar() o de recibir el menu.
 export function casillasDieta() {
-  const casillas = DIETAS.map(([clave, nombre]) => [clave, h('input', { type: 'checkbox' }), nombre]);
+  const casillas = config.dietas.map(d => [d.nombre, h('input', { type: 'checkbox' }), d.nombre]);
   const nodo = h('div', { className: 'dietas' }, ...casillas.map(([, c, nombre]) => h('label', {}, c, nombre)));
   nodo.setAttribute('role', 'group');
   nodo.setAttribute('aria-label', 'Restricciones alimentarias');
@@ -118,9 +134,11 @@ export function casillasDieta() {
 // Se sigue guardando por item; cocina lo junta en un cartel cuando toda la comanda lo comparte.
 export function dietaGeneral(contenedor) {
   const casillas = casillasDieta();
-  const detalle = h('input', { maxLength: 120, placeholder: 'Detalle (obligatorio si es alergia)' });
+  const conDetalle = config.dietas.filter(d => d.detalle).map(d => d.nombre.toLowerCase());
+  const detalle = h('input', { maxLength: 120, placeholder: conDetalle.length ? `Detalle (obligatorio si es ${conDetalle.join(' o ')})` : 'Detalle (opcional)' });
   detalle.setAttribute('aria-label', 'Detalle de la restricción para todo el pedido');
   contenedor.replaceChildren(h('p', { className: 'cap' }, 'Restricción para todo el pedido'), casillas.nodo, detalle);
+  contenedor.hidden = !config.dietas.length;
   return {
     aplicar(dieta, nota) {
       const d = detalle.value.trim();
@@ -135,7 +153,7 @@ export function dietaGeneral(contenedor) {
 
 export const SECCIONES = [
   ['menu', 'Menú', 'menu'], ['stock', 'Stock', 'stock'], ['mesas', 'Mesas y QR', 'qr'],
-  ['usuarios', 'Usuarios', 'usuarios'], ['reportes', 'Reportes', 'reportes'], ['api', 'API', 'api'],
+  ['usuarios', 'Usuarios', 'usuarios'], ['reportes', 'Reportes', 'reportes'], ['api', 'API', 'api'], ['config', 'Configuración', 'config'],
 ];
 const ROLES = { admin: 'Administrador', camarero: 'Camarero', cocina: 'Cocina' };
 
@@ -172,7 +190,7 @@ export function marco(yo) {
   const lateral = h('aside', { className: 'lateral' },
     h('div', { className: 'marca' },
       h('span', { className: 'logo' }, icono('taza')),
-      h('div', {}, h('strong', {}, 'JZCafe'), h('span', {}, 'Cafetería'))),
+      h('div', {}, h('strong', {}, config.nombre_local), h('span', {}, 'JZCafe'))),
     h('nav', {}, ...nav),
     h('div', { className: 'lateral-pie' },
       h('div', { className: 'usuario' },

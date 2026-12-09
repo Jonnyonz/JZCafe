@@ -1,9 +1,7 @@
-import { $, h, api, iniciar, hacer, plata, uuid, casillasDieta, etiquetasDieta, dietaGeneral } from './comun.js';
+import { $, h, api, iniciar, hacer, plata, uuid, casillasDieta, etiquetasDieta, dietaGeneral, pideDetalle, config } from './comun.js';
 
-const general = dietaGeneral($('general'));
-
-const dieta = casillasDieta();
-$('dietas').replaceWith(dieta.nodo);
+// Se arman despues de iniciar(), cuando ya llegaron las opciones del local.
+let general = null, dieta = null;
 
 const ESTADOS = {
   pendiente: ['En cocina', 'b-wn'],
@@ -12,7 +10,6 @@ const ESTADOS = {
   anulada: ['Anulada', 'b-dg'],
   borrador: ['Sin enviar', 'b-ne'],
 };
-const MAX_LINEAS = 20; // el mismo limite por pedido que valida el servidor
 
 let mesa = null;   // { id, nombre, pedido } de la mesa que se esta viendo; null = lista de mesas
 let cuenta = { items: [] }; // lo ultimo que devolvio el servidor para esa mesa
@@ -65,6 +62,21 @@ async function sincronizar() {
 // --- Vistas ---
 
 let pintado = '';
+let todas = []; // las mesas como vinieron la ultima vez: para unir y separar
+
+// Unir esta mesa a otra (comparten cuenta y QR) o separar las que tiene unidas.
+function pintarUnion() {
+  const unidas = todas.filter(m => m.unida_a?.id === mesa.id);
+  const destinos = todas.filter(m => m.id !== mesa.id && !m.unida_a);
+  const accion = (ruta, cuerpo) => hacer(async () => { await api(ruta, 'POST', cuerpo); await mostrarMesas(); });
+  const nodos = unidas.map(u => h('button', { className: 'btn btn-sm', type: 'button', onclick: () => accion(`/staff/tables/${u.id}/unmerge`) }, 'Separar ' + u.nombre));
+  if (!unidas.length && !mesa.pedido && destinos.length) {
+    const sel = h('select', {}, ...destinos.map(m => h('option', { value: m.id }, `${m.nombre} (${m.asientos} asientos)`)));
+    sel.setAttribute('aria-label', 'Mesa a la que se une');
+    nodos.push(sel, h('button', { className: 'btn btn-sm', type: 'button', onclick: () => accion(`/staff/tables/${mesa.id}/merge`, { into: Number(sel.value) }) }, 'Unir a esa mesa'));
+  }
+  $('union').replaceChildren(...(nodos.length ? [h('p', { className: 'cap' }, unidas.length ? 'Mesas unidas a esta' : 'Unir esta mesa a otra'), ...nodos] : []));
+}
 // Si no cambio nada no se redibuja: redibujar justo durante un toque haria perder el clic.
 function cambio(datos) {
   const huella = JSON.stringify(datos);
@@ -76,7 +88,7 @@ function cambio(datos) {
 function mostrarMesas() {
   mesa = null;
   carro = [];
-  general.limpiar();
+  general?.limpiar();
   $('cuenta').hidden = true;
   $('mesas').hidden = false;
   $('titulo').textContent = 'Mesas';
@@ -90,17 +102,20 @@ function abrirMesa(m) {
   general.limpiar();
   $('mesas').hidden = true;
   $('cuenta').hidden = false;
+  pintarUnion();
   pintarCuenta();
   return hacer(refrescar);
 }
 
 async function refrescar() {
   if (mesa === null) {
-    const mesas = await api('/staff/tables');
+    const mesas = todas = await api('/staff/tables');
     if (!cambio(mesas)) return;
     $('mesas').replaceChildren(...mesas.map(m =>
-      h('button', { className: 'celda' + (m.pedido ? ' abierta' : ''), onclick: () => abrirMesa(m) },
+      // Una mesa unida abre la cuenta de la principal: es una sola.
+      h('button', { className: 'celda' + (m.pedido ? ' abierta' : ''), onclick: () => abrirMesa(m.unida_a ? mesas.find(p => p.id === m.unida_a.id) : m) },
         h('strong', {}, m.nombre),
+        h('span', { className: 'mono' }, m.unida_a ? `Unida a ${m.unida_a.nombre}` : `${m.asientos} asientos${m.unidas.length ? ' · con ' + m.unidas.join(', ') : ''}`),
         h('span', { className: 'cap' }, m.pedido ? 'Cuenta abierta' : 'Libre'),
         m.reserva ? h('span', { className: 'badge b-wn' }, `Reservada ${m.reserva.hora} · ${m.reserva.nombre} (${m.reserva.personas})`) : '')));
     if (!mesas.length) $('mesas').replaceChildren(h('p', { className: 'muted' }, 'No hay mesas cargadas.'));
@@ -178,17 +193,17 @@ function filaLocal(i, texto, clase, quitable = false) {
 
 function agregar(producto) {
   const cantidad = Number($('cantidad').value);
-  if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > 20) {
-    $('error').textContent = 'La cantidad va de 1 a 20.';
+  if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > config.max_cantidad) {
+    $('error').textContent = `La cantidad va de 1 a ${config.max_cantidad}.`;
     return;
   }
-  if (carro.length >= MAX_LINEAS) {
-    $('error').textContent = `Hasta ${MAX_LINEAS} líneas por envío. Mandá estas a cocina y seguí.`;
+  if (carro.length >= config.max_lineas) {
+    $('error').textContent = `Hasta ${config.max_lineas} líneas por envío. Mandá estas a cocina y seguí.`;
     return;
   }
   const restricciones = dieta.elegidas();
-  if (restricciones.includes('alergia') && !$('nota').value.trim()) {
-    $('error').textContent = 'Escribí a qué es la alergia en la nota para cocina.';
+  if (pideDetalle(restricciones) && !$('nota').value.trim()) {
+    $('error').textContent = `Falta el detalle de ${pideDetalle(restricciones)}: escribilo en la nota para cocina.`;
     $('nota').focus();
     return;
   }
@@ -221,7 +236,8 @@ function pintarMenu(productos) {
 $('enviar').onclick = () => hacer(async () => {
   // Lo marcado para todo el pedido se suma a cada item antes de mandarlo.
   const items = carro.map(i => ({ ...i, ...general.aplicar(i.diet, i.notes) }));
-  if (items.some(i => i.diet.includes('alergia') && !i.notes)) throw new Error('Escribí a qué es la alergia en el detalle de todo el pedido.');
+  const sinDetalle = items.find(i => pideDetalle(i.diet) && !i.notes);
+  if (sinDetalle) throw new Error(`Falta el detalle de ${pideDetalle(sinDetalle.diet)}: escribilo en el detalle de todo el pedido.`);
   general.limpiar();
   // Primero a la cola (queda guardado en el equipo) y despues se intenta mandar: asi nunca se pierde.
   cola.push({ mesa_id: mesa.id, mesa: mesa.nombre, items });
@@ -253,6 +269,11 @@ await iniciar(['camarero', 'admin'], () => {
   mostrarMesas();
   return true;
 });
+general = dietaGeneral($('general'));
+dieta = casillasDieta();
+$('dietas').replaceWith(dieta.nodo);
+$('cantidad').max = config.max_cantidad;
+$('pago').replaceChildren(...config.medios_de_pago.map(m => h('option', {}, m)));
 navigator.serviceWorker?.register('/sw.js').catch(() => {}); // solo en HTTPS o localhost; sin el, igual funciona con conexion
 pintarCola();
 await hacer(async () => { pintarMenu(await api('/staff/menu')); });

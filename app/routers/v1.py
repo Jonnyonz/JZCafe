@@ -8,7 +8,7 @@ Los errores salen como {"detail": "..."}; los importes, en centavos.
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -16,8 +16,10 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from app import services
-from app.domain import LOCAL_TZ, MAX_ITEMS_PER_REQUEST, MAX_QTY_PER_ITEM, Diet, local_today
+from app.domain import LOCAL_TZ, MAX_ITEMS_PER_REQUEST, MAX_QTY_PER_ITEM, local_today
+from app.options import opts
 from app.printing import print_kitchen
+from app.routers import reservations as res
 from app.security import API_KEY_PREFIX, hash_api_key
 
 bearer = HTTPBearer(auto_error=False, scheme_name="ClaveDeAPI", description="Clave generada en Administración, pestaña API.")
@@ -40,7 +42,13 @@ async def api_key(request: Request, cred: HTTPAuthorizationCredentials | None = 
 
 async def can_order(key: dict = Depends(api_key)) -> dict:
     if key["scope"] != "pedidos":
-        raise HTTPException(status_code=403, detail="Esta clave es de solo lectura.")
+        raise HTTPException(status_code=403, detail="Esta clave no puede crear pedidos.")
+    return key
+
+
+async def can_reserve(key: dict = Depends(api_key)) -> dict:
+    if key["scope"] != "reservas":
+        raise HTTPException(status_code=403, detail="Esta clave no puede manejar reservas.")
     return key
 
 
@@ -64,6 +72,8 @@ class Categoria(BaseModel):
 class Mesa(BaseModel):
     id: int
     nombre: str
+    asientos: int
+    unida_a: int | None = Field(description="Id de la mesa principal si esta unida a otra: comparten la cuenta.")
     pedido_abierto: int | None = Field(description="Id de la cuenta abierta de la mesa, o null si esta libre.")
 
 
@@ -107,9 +117,10 @@ class ItemNuevo(BaseModel):
     product_id: int = Field(ge=1)
     quantity: int = Field(ge=1, le=MAX_QTY_PER_ITEM)
     notes: str = Field(default="", max_length=200)
-    diet: list[Diet] = Field(
-        default_factory=list, max_length=3,
-        description="Restricciones alimentarias del item. Con `alergia`, `notes` tiene que decir a que.")
+    diet: list[Annotated[str, Field(min_length=1, max_length=30)]] = Field(
+        default_factory=list, max_length=12,
+        description="Restricciones alimentarias del item, por nombre (las del local estan en Administración, Configuración). "
+        "Las que piden detalle exigen `notes`.")
 
 
 class PedidoNuevo(BaseModel):
@@ -130,6 +141,25 @@ class Comanda(BaseModel):
     notas: str
     dieta: list[str]
     enviado: datetime
+
+
+class Reserva(BaseModel):
+    id: int
+    nombre: str
+    telefono: str
+    personas: int
+    cuando: datetime
+    mesa_id: int | None
+    mesa: str | None
+    estado: Literal["pendiente", "confirmada", "cancelada", "cumplida", "no_show", "vencida"]
+    notas: str
+    vence: datetime | None = Field(description="Solo en una reserva pendiente: hasta cuando se la puede confirmar.")
+
+
+class ReservaNueva(res.ReservationIn):
+    confirmed: bool = Field(
+        default=False,
+        description="false: queda pendiente y vence sola si no se confirma a tiempo. true: nace confirmada.")
 
 
 class Insumo(BaseModel):
@@ -205,8 +235,8 @@ async def mesas(request: Request) -> list[dict]:
     """Mesas activas y, si tienen, su cuenta abierta."""
     rows = await request.app.state.pool.fetch(
         """
-        SELECT t.id, t.name AS nombre, o.id AS pedido_abierto
-        FROM tables t LEFT JOIN orders o ON o.table_id = t.id AND o.status = 'abierta'
+        SELECT t.id, t.name AS nombre, t.seats AS asientos, t.merged_into AS unida_a, o.id AS pedido_abierto
+        FROM tables t LEFT JOIN orders o ON o.table_id = COALESCE(t.merged_into, t.id) AND o.status = 'abierta'
         WHERE t.active
         ORDER BY t.name
         """
@@ -265,11 +295,12 @@ async def crear_pedido(mesa_id: int, body: PedidoNuevo, request: Request, key: d
     app = request.app
     async with app.state.pool.acquire() as conn:
         async with conn.transaction():
-            if not await conn.fetchval("SELECT 1 FROM tables WHERE id = $1 AND active", mesa_id):
+            mesa_id = await services.resolve_table(conn, mesa_id)
+            if mesa_id is None:
                 raise HTTPException(status_code=404, detail="Mesa no encontrada.")
             order_id = await services.get_or_open_order(conn, mesa_id, "api", None)
             created = await services.add_items(
-                conn, order_id, [item.model_dump() for item in body.items], status="pendiente", user_id=None
+                conn, order_id, [item.model_dump() for item in body.items], status="pendiente", user_id=None, opts=opts(request)
             )
     print_kitchen(app, created)
     return {"pedido": order_id, "items_nuevos": len(created)}
@@ -291,6 +322,53 @@ async def cocina(request: Request) -> list[dict]:
         """
     )
     return [dict(r) for r in rows]
+
+
+@router.get("/reservas", response_model=list[Reserva])
+async def reservas(
+    request: Request,
+    dia: date | None = Query(default=None, description="Por defecto, hoy (hora del local)."),
+    telefono: str | None = Query(default=None, max_length=30, description="Solo las de este telefono."),
+) -> list[dict]:
+    """Reservas de un dia, en orden de horario. Las pendientes que vencieron figuran como `vencida`."""
+    phone = res.clean_phone(telefono) if telefono else None
+    return await res.list_reservations(request.app.state.pool, dia or local_today(), phone)
+
+
+@router.post("/reservas", response_model=Reserva, status_code=201)
+async def crear_reserva(body: ReservaNueva, request: Request, key: dict = Depends(can_reserve)) -> dict:
+    """Crea una reserva. Requiere una clave con alcance 'reservas'.
+
+    `day` y `at` van en hora del local. Sin `table_id` queda sin mesa y la asigna el personal.
+    Con mesa, responde 409 si esa mesa ya tiene otra reserva dentro del turno.
+    """
+    async with request.app.state.pool.acquire() as conn:
+        async with conn.transaction():
+            return await res.create_reservation(conn, opts(request), body, confirmed=body.confirmed)
+
+
+async def _set_status(request: Request, reserva_id: int, status: str, allowed: tuple[str, ...]) -> dict:
+    async with request.app.state.pool.acquire() as conn:
+        async with conn.transaction():
+            await res.expire_holds(conn)
+            current = await conn.fetchval("SELECT status FROM reservations WHERE id = $1 FOR UPDATE", reserva_id)
+            if current is None:
+                raise HTTPException(status_code=404, detail="Reserva no encontrada.")
+            if current not in allowed:
+                raise HTTPException(status_code=409, detail=f"La reserva esta {current.replace('_', ' ')}.")
+            return await res.change_reservation(conn, opts(request), reserva_id, res.ReservationPatch(status=status))
+
+
+@router.post("/reservas/{reserva_id}/confirmar", response_model=Reserva)
+async def confirmar_reserva(reserva_id: int, request: Request, key: dict = Depends(can_reserve)) -> dict:
+    """Confirma una reserva pendiente. Si ya vencio responde 409: hay que crearla de nuevo."""
+    return await _set_status(request, reserva_id, "confirmada", ("pendiente", "confirmada"))
+
+
+@router.post("/reservas/{reserva_id}/cancelar", response_model=Reserva)
+async def cancelar_reserva(reserva_id: int, request: Request, key: dict = Depends(can_reserve)) -> dict:
+    """Cancela una reserva pendiente o confirmada."""
+    return await _set_status(request, reserva_id, "cancelada", ("pendiente", "confirmada", "cancelada"))
 
 
 @router.get("/stock", response_model=list[Insumo])

@@ -75,6 +75,8 @@ async def me(request: Request, user: dict = Depends(current_user)) -> dict:
         "usuario": user["username"],
         "rol": user["role"],
         "csrf_token": generate_csrf_token(request.app.state.settings.secret_key, str(user["id"])),
+        # Opciones del local que las pantallas necesitan (moneda, restricciones, medios de pago, tiempos).
+        "config": request.app.state.options.model_dump(),
     }
 
 

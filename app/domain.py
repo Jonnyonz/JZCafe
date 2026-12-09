@@ -9,16 +9,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Iterable, Literal
+import os
+from typing import Iterable, Sequence
 from zoneinfo import ZoneInfo
 
-MAX_QTY_PER_ITEM = 20
-MAX_ITEMS_PER_REQUEST = 20
-# Restricciones alimentarias que se pueden marcar en un item (la misma lista esta en la migracion 005).
-Diet = Literal["sin_tacc", "sin_azucar", "alergia"]
-DIET_LABELS = {"sin_tacc": "SIN TACC", "sin_azucar": "SIN AZUCAR", "alergia": "ALERGIA"}
-# El local opera en hora argentina; el servidor puede estar en UTC.
-LOCAL_TZ = ZoneInfo("America/Argentina/Buenos_Aires")
+# Techos que no se pueden pasar por configuracion; el limite de cada local esta en las opciones (app/options.py).
+MAX_QTY_PER_ITEM = 99
+MAX_ITEMS_PER_REQUEST = 50
+# Hora del local (variable TIMEZONE); el servidor puede estar en UTC.
+LOCAL_TZ = ZoneInfo(os.environ.get("TIMEZONE", "").strip() or "America/Argentina/Buenos_Aires")
 
 
 def local_today() -> date:
@@ -68,21 +67,14 @@ def line_total_cents(unit_price_cents: int, quantity: int) -> int:
     return unit_price_cents * quantity
 
 
-def suggested_discount(expires_on: date | None, today: date) -> int:
+def suggested_discount(expires_on: date | None, today: date, tiers: Sequence[tuple[int, int]]) -> int:
     """Descuento sugerido (%) para un lote que esta por vencer.
 
-    Valores por defecto, pensados para revisar con el cliente. El administrador
-    decide si los aplica; el sistema solo los sugiere.
+    tiers: pares (dias que faltan, descuento). Vale el del primer escalon que alcanza, del mas
+    urgente al menos urgente; un lote ya vencido cuenta como 0 dias. El administrador decide si
+    lo aplica: el sistema solo lo sugiere.
     """
     if expires_on is None:
         return 0
-    days_left = (expires_on - today).days
-    if days_left <= 0:
-        return 50
-    if days_left <= 1:
-        return 40
-    if days_left <= 3:
-        return 25
-    if days_left <= 7:
-        return 10
-    return 0
+    days_left = max((expires_on - today).days, 0)
+    return next((pct for days, pct in sorted(tiers) if days_left <= days), 0)

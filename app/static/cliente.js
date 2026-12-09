@@ -1,11 +1,10 @@
 // Pantalla del cliente: /m/<token del QR>. Sin sesion: el token identifica la mesa.
-import { $, h, api, hacer, plata, uuid, casillasDieta, dietaGeneral } from './comun.js';
+import { $, h, api, hacer, plata, uuid, casillasDieta, dietaGeneral, pideDetalle, usarConfig, config } from './comun.js';
 
 const base = '/public/tables/' + encodeURIComponent(location.pathname.split('/')[2] ?? '');
 const ESTADOS = { pendiente: ['En preparación', 'b-wn'], lista: ['Lista', 'b-ok'], entregada: ['Entregada', 'b-in'] };
-const MAX_CANTIDAD = 20, MAX_ITEMS = 20; // los mismos limites que valida el servidor
 
-const general = dietaGeneral($('general'));
+let general = null; // bloque de restriccion para todo el pedido; se arma cuando llegan las opciones con el menu
 let categorias = [];
 // id de producto -> { uid, cantidad, precio, nota }. El uid viaja como client_item_id:
 // si el envio se corta y se reintenta, el servidor no duplica el item.
@@ -25,9 +24,9 @@ function producto(p) {
   const dieta = casillasDieta();
   dieta.nodo.hidden = true;
   const cambiar = delta => {
-    const n = Math.max(0, Math.min(MAX_CANTIDAD, (carro.get(p.id)?.cantidad ?? 0) + delta));
-    if (n && !carro.has(p.id) && carro.size >= MAX_ITEMS) {
-      $('error').textContent = `Hasta ${MAX_ITEMS} productos distintos por pedido.`;
+    const n = Math.max(0, Math.min(config.max_cantidad, (carro.get(p.id)?.cantidad ?? 0) + delta));
+    if (n && !carro.has(p.id) && carro.size >= config.max_lineas) {
+      $('error').textContent = `Hasta ${config.max_lineas} productos distintos por pedido.`;
       return;
     }
     if (n) carro.set(p.id, { uid: carro.get(p.id)?.uid ?? uuid(), cantidad: n, precio: p.precio_centavos, nota, dieta, nombre: p.nombre });
@@ -80,9 +79,9 @@ $('enviar').onclick = () => {
     client_item_id: c.uid, product_id: id, quantity: c.cantidad, nombre: c.nombre,
     ...general.aplicar(c.dieta.elegidas(), c.nota.value.trim()),
   }));
-  const sinDetalle = items.find(i => i.diet.includes('alergia') && !i.notes);
+  const sinDetalle = items.find(i => pideDetalle(i.diet) && !i.notes);
   if (sinDetalle) {
-    $('error').textContent = `Escribí a qué es la alergia: en el detalle de todo el pedido o en la aclaración de ${sinDetalle.nombre}.`;
+    $('error').textContent = `Falta el detalle de ${pideDetalle(sinDetalle.diet)}: escribilo en el detalle de todo el pedido o en la aclaración de ${sinDetalle.nombre}.`;
     scrollTo(0, 0);
     return;
   }
@@ -106,7 +105,10 @@ try {
   const menu = await api(base + '/menu');
   $('mesa').textContent = menu.mesa;
   categorias = menu.categorias;
+  usarConfig(menu.config);
+  $('local').textContent = config.nombre_local;
   $('general').hidden = false;
+  general = dietaGeneral($('general'));
   pintarMenu();
   await verEstado();
   // Sin websockets: el estado del pedido se vuelve a pedir cada 10 s.

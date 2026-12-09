@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from datetime import timedelta
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from app.options import opts
+
 from app import services
 from app.auth import require_role
-from app.domain import LOCAL_TZ, MAX_ITEMS_PER_REQUEST, MAX_QTY_PER_ITEM, Diet
+from app.domain import LOCAL_TZ, MAX_ITEMS_PER_REQUEST, MAX_QTY_PER_ITEM
 from app.printing import print_kitchen
 
 router = APIRouter(prefix="/api/staff", tags=["personal"])
@@ -21,7 +24,7 @@ class ItemCreate(BaseModel):
     product_id: int = Field(ge=1)
     quantity: int = Field(ge=1, le=MAX_QTY_PER_ITEM)
     notes: str = Field(default="", max_length=200)
-    diet: list[Diet] = Field(default_factory=list, max_length=3)
+    diet: list[Annotated[str, Field(min_length=1, max_length=30)]] = Field(default_factory=list, max_length=12)
 
 
 class OrderItemIn(ItemCreate):
@@ -32,33 +35,46 @@ class OrderIn(BaseModel):
     items: list[OrderItemIn] = Field(min_length=1, max_length=MAX_ITEMS_PER_REQUEST)
 
 
+class MergeIn(BaseModel):
+    into: int = Field(ge=1)
+
+
 class CloseIn(BaseModel):
-    payment_method: Literal["efectivo", "tarjeta", "mercadopago", "transferencia"]
+    payment_method: str = Field(min_length=1, max_length=30)
 
 
 @router.get("/tables")
 async def list_tables(request: Request, user: dict = Depends(STAFF)) -> list[dict]:
+    """Mesas activas. Una mesa unida a otra comparte la cuenta de la principal; la principal suma sus asientos."""
     rows = await request.app.state.pool.fetch(
         """
-        SELECT t.id, t.name, o.id AS pedido, r.reserved_for, r.customer_name, r.party_size
+        SELECT t.id, t.name, t.seats, t.merged_into, p.name AS parent_name, o.id AS pedido,
+               (SELECT COALESCE(SUM(c.seats), 0) FROM tables c WHERE c.merged_into = t.id AND c.active)::int AS extra_seats,
+               (SELECT array_agg(c.name ORDER BY c.name) FROM tables c WHERE c.merged_into = t.id AND c.active) AS unidas,
+               r.reserved_for, r.customer_name, r.party_size
         FROM tables t
-        LEFT JOIN orders o ON o.table_id = t.id AND o.status = 'abierta'
-        -- La proxima reserva vigente de la mesa, si cae dentro de las proximas 3 horas (o empezo hace poco).
+        LEFT JOIN tables p ON p.id = t.merged_into
+        LEFT JOIN orders o ON o.table_id = COALESCE(t.merged_into, t.id) AND o.status = 'abierta'
+        -- La proxima reserva vigente de la mesa, si cae dentro del aviso de las opciones (o empezo hace poco).
         LEFT JOIN LATERAL (
             SELECT reserved_for, customer_name, party_size FROM reservations
             WHERE table_id = t.id AND status IN ('pendiente', 'confirmada')
-              AND reserved_for BETWEEN now() - interval '30 minutes' AND now() + interval '3 hours'
+              AND reserved_for BETWEEN now() - interval '30 minutes' AND now() + $1::interval
             ORDER BY reserved_for LIMIT 1
         ) r ON true
         WHERE t.active
         ORDER BY t.name
-        """
+        """,
+        timedelta(minutes=opts(request).reserva_aviso_min),
     )
     return [
         {
             "id": r["id"],
             "nombre": r["name"],
+            "asientos": r["seats"] + r["extra_seats"],
             "pedido": r["pedido"],
+            "unida_a": r["merged_into"] and {"id": r["merged_into"], "nombre": r["parent_name"]},
+            "unidas": r["unidas"] or [],
             "reserva": r["reserved_for"] and {
                 "hora": r["reserved_for"].astimezone(LOCAL_TZ).strftime("%H:%M"),
                 "nombre": r["customer_name"],
@@ -69,14 +85,48 @@ async def list_tables(request: Request, user: dict = Depends(STAFF)) -> list[dic
     ]
 
 
+@router.post("/tables/{table_id}/merge")
+async def merge_table(table_id: int, body: MergeIn, request: Request, user: dict = Depends(STAFF)) -> dict:
+    """Une esta mesa a otra: desde ahora comparten la cuenta de la principal (`into`), tambien para el QR."""
+    if table_id == body.into:
+        raise HTTPException(status_code=400, detail="Elegi otra mesa para unir.")
+    async with request.app.state.pool.acquire() as conn:
+        async with conn.transaction():
+            rows = await conn.fetch(
+                "SELECT id, merged_into FROM tables WHERE id = ANY($1::bigint[]) AND active ORDER BY id FOR UPDATE",
+                [table_id, body.into],
+            )
+            found = {r["id"]: r for r in rows}
+            if len(found) != 2:
+                raise HTTPException(status_code=404, detail="Mesa no encontrada.")
+            if found[body.into]["merged_into"] is not None:
+                raise HTTPException(status_code=409, detail="Esa mesa ya esta unida a otra: uni con la principal.")
+            if await conn.fetchval("SELECT 1 FROM tables WHERE merged_into = $1 AND active", table_id):
+                raise HTTPException(status_code=409, detail="Esta mesa tiene otras unidas: separalas primero.")
+            if await conn.fetchval("SELECT 1 FROM orders WHERE table_id = $1 AND status = 'abierta'", table_id):
+                raise HTTPException(status_code=409, detail="La mesa tiene una cuenta abierta: cerrala antes de unirla.")
+            await conn.execute("UPDATE tables SET merged_into = $2 WHERE id = $1", table_id, body.into)
+    return {"ok": True}
+
+
+@router.post("/tables/{table_id}/unmerge")
+async def unmerge_table(table_id: int, request: Request, user: dict = Depends(STAFF)) -> dict:
+    """Separa la mesa de la principal. La cuenta abierta, si hay, queda en la principal."""
+    row = await request.app.state.pool.fetchrow(
+        "UPDATE tables SET merged_into = NULL WHERE id = $1 AND merged_into IS NOT NULL RETURNING id", table_id
+    )
+    if row is None:
+        raise HTTPException(status_code=409, detail="La mesa no esta unida a otra.")
+    return {"ok": True}
+
+
 @router.post("/tables/{table_id}/open")
 async def open_table(table_id: int, request: Request, user: dict = Depends(STAFF)) -> dict:
-    pool = request.app.state.pool
-    exists = await pool.fetchval("SELECT 1 FROM tables WHERE id = $1 AND active", table_id)
-    if not exists:
-        raise HTTPException(status_code=404, detail="Mesa no encontrada.")
-    async with pool.acquire() as conn:
+    async with request.app.state.pool.acquire() as conn:
         async with conn.transaction():
+            table_id = await services.resolve_table(conn, table_id)
+            if table_id is None:
+                raise HTTPException(status_code=404, detail="Mesa no encontrada.")
             order_id = await services.get_or_open_order(conn, table_id, "camarero", user["id"])
     return {"pedido": order_id}
 
@@ -88,11 +138,12 @@ async def take_order(table_id: int, body: OrderIn, request: Request, user: dict 
     Es idempotente por client_item_id: el dispositivo del camarero puede reenviar
     lo que le quedo en cola sin conexion y no se duplica nada.
     """
-    pool = request.app.state.pool
-    if not await pool.fetchval("SELECT 1 FROM tables WHERE id = $1 AND active", table_id):
-        raise HTTPException(status_code=404, detail="Mesa no encontrada.")
-    async with pool.acquire() as conn:
+    async with request.app.state.pool.acquire() as conn:
         async with conn.transaction():
+            # Si la mesa esta unida a otra, el pedido va a la cuenta de la principal.
+            table_id = await services.resolve_table(conn, table_id)
+            if table_id is None:
+                raise HTTPException(status_code=404, detail="Mesa no encontrada.")
             order_id = await services.get_or_open_order(conn, table_id, "camarero", user["id"])
             created = await services.add_items(
                 conn,
@@ -100,6 +151,7 @@ async def take_order(table_id: int, body: OrderIn, request: Request, user: dict 
                 [item.model_dump() for item in body.items],
                 status="pendiente",
                 user_id=user["id"],
+                opts=opts(request),
             )
     print_kitchen(request.app, created)
     return {"pedido": order_id, "items_nuevos": len(created)}
@@ -161,6 +213,7 @@ async def add_draft_item(order_id: int, body: ItemCreate, request: Request, user
                 [body.model_dump()],
                 status="borrador",
                 user_id=user["id"],
+                opts=opts(request),
             )
     return {"items_nuevos": len(created)}
 
@@ -219,7 +272,7 @@ async def close(order_id: int, body: CloseIn, request: Request, user: dict = Dep
     async with pool.acquire() as conn:
         async with conn.transaction():
             await services.require_open_order(conn, order_id)
-            total = await services.close_order(conn, order_id, body.payment_method)
+            total = await services.close_order(conn, order_id, body.payment_method, opts(request))
     return {"total_centavos": total}
 
 

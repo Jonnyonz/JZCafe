@@ -1,4 +1,4 @@
-import { $, h, api, iniciar, hacer, plata, SECCIONES } from './comun.js';
+import { $, h, api, iniciar, hacer, plata, config, usarConfig, SECCIONES } from './comun.js';
 
 const adm = (ruta, cuerpo, metodo = 'POST') => api('/admin' + ruta, metodo, cuerpo);
 const leer = ruta => api('/admin' + ruta);
@@ -146,7 +146,16 @@ async function verMesas() {
   const mesas = await leer('/tables');
   lista('mesas', mesas.map(m => h('div', { className: 'fila' },
     h('strong', { className: 'nombre' }, m.name),
+    h('label', { className: 'corto' }, 'Asientos',
+      h('input', { type: 'number', min: 1, max: 99, value: m.seats, onchange: e => hacer(async () => {
+        if (e.target.reportValidity()) await adm('/tables/' + m.id, { seats: Number(e.target.value) }, 'PATCH');
+      }) })),
     h('span', { className: 'badge ' + (m.active ? 'b-ok' : 'b-ne') }, m.active ? 'Activa' : 'Desactivada'),
+    boton('Renombrar', async () => {
+      const nombre = prompt('Nombre de la mesa', m.name)?.trim();
+      if (!nombre || nombre === m.name) return false;
+      await adm('/tables/' + m.id, { name: nombre }, 'PATCH');
+    }),
     boton('Nuevo QR', async () => {
       if (!confirm(`El QR actual de ${m.name} va a dejar de funcionar. ¿Generar uno nuevo?`)) return false;
       await mostrarQr(m.name, (await adm(`/tables/${m.id}/rotate-token`)).token_qr);
@@ -177,7 +186,7 @@ async function verUsuarios() {
 // --- Reportes ---
 
 async function verReportes() {
-  const [vendidos, vencen] = await Promise.all([leer('/reports/top-products?days=30'), leer('/reports/expiring?days=7')]);
+  const [vendidos, vencen] = await Promise.all([leer('/reports/top-products?days=30'), leer('/reports/expiring')]);
   lista('r-vendidos', vendidos.map(v => h('div', { className: 'fila' },
     h('span', { className: 'cantidad' }, v.unidades + '×'),
     h('span', { className: 'nombre' }, v.name),
@@ -187,12 +196,13 @@ async function verReportes() {
     h('span', { className: 'mono' }, String(l.cantidad)),
     h('span', { className: 'muted' }, 'Vence el ' + fecha(l.vence)),
     l.descuento_sugerido_pct ? h('span', { className: 'badge b-wn' }, `Sugerido: ${l.descuento_sugerido_pct}% de descuento`) : '')),
-  'Nada vence en los próximos 7 días.');
+  `Nada vence en los próximos ${config.vencimiento_aviso_dias} días.`);
+  $('r-vencen-titulo').textContent = `Lotes que vencen en ${config.vencimiento_aviso_dias} días`;
 }
 
 // --- API ---
 
-const ALCANCES = { lectura: 'Solo lectura', pedidos: 'Lectura y pedidos' };
+const ALCANCES = { lectura: 'Solo lectura', pedidos: 'Lectura y pedidos', reservas: 'Lectura y reservas' };
 const cuando = iso => new Date(iso).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' });
 
 async function verApi() {
@@ -210,9 +220,71 @@ async function verApi() {
     }, 'btn-dg-o'))), 'Todavía no hay claves.');
 }
 
+// --- Configuración ---
+
+// Lista editable: una fila por elemento, con un campo por columna, Quitar y Agregar.
+// columnas: [clave, etiqueta, atributos del input]. `valores()` devuelve los elementos cargados.
+function listaEditable(id, columnas, textoAgregar) {
+  const filas = h('div', {});
+  const campo = ([clave, etiqueta, attrs], valor) => {
+    const input = h('input', { ...attrs, ...(attrs.type === 'checkbox' ? { checked: !!valor } : { value: valor ?? '' }) });
+    input.dataset.clave = clave;
+    if (attrs.type === 'checkbox') return h('label', { className: 'tilde' }, input, etiqueta);
+    input.setAttribute('aria-label', etiqueta);
+    input.placeholder = etiqueta;
+    return input;
+  };
+  const agregar = (item = {}) => {
+    const fila = h('div', { className: 'fila-config' }, ...columnas.map(c => campo(c, item[c[0]])));
+    fila.append(h('button', { className: 'btn btn-sm', type: 'button', onclick: () => fila.remove() }, 'Quitar'));
+    filas.append(fila);
+  };
+  $(id).replaceChildren(filas, h('button', { className: 'btn btn-sm', type: 'button', onclick: () => agregar() }, textoAgregar));
+  return {
+    poner: items => { filas.replaceChildren(); items.forEach(agregar); },
+    valores: () => [...filas.children].map(f => Object.fromEntries([...f.querySelectorAll('input')].map(i =>
+      [i.dataset.clave, i.type === 'checkbox' ? i.checked : i.type === 'number' ? Number(i.value) : i.value.trim()]))),
+  };
+}
+const NOMBRE = { required: true, maxLength: 30 };
+const cMedios = listaEditable('c-medios', [['nombre', 'Medio de pago', NOMBRE]], 'Agregar medio de pago');
+const cDietas = listaEditable('c-dietas', [['nombre', 'Restricción', NOMBRE], ['detalle', 'Pide detalle', { type: 'checkbox' }]], 'Agregar restricción');
+const cDescuentos = listaEditable('c-descuentos', [
+  ['dias', 'Faltan hasta (días)', { type: 'number', min: 0, max: 365, required: true }],
+  ['pct', 'Descuento (%)', { type: 'number', min: 0, max: 100, required: true }]], 'Agregar escalón');
+const NUMEROS = ['max_cantidad', 'max_lineas', 'cocina_aviso_min', 'cocina_demora_min', 'reserva_turno_min',
+  'reserva_aviso_min', 'reserva_espera_min', 'vencimiento_aviso_dias'];
+
+async function verConfig() {
+  const o = await leer('/options');
+  const f = $('f-config');
+  for (const clave of ['nombre_local', 'moneda', ...NUMEROS]) f[clave].value = o[clave];
+  cMedios.poner(o.medios_de_pago.map(nombre => ({ nombre })));
+  cDietas.poner(o.dietas);
+  cDescuentos.poner(o.descuentos_vencimiento);
+}
+
+$('f-config').onsubmit = e => {
+  e.preventDefault();
+  const f = e.target;
+  $('config-ok').hidden = true;
+  hacer(async () => {
+    const guardado = await adm('/options', {
+      nombre_local: f.nombre_local.value.trim(),
+      moneda: f.moneda.value.trim().toUpperCase(),
+      ...Object.fromEntries(NUMEROS.map(n => [n, Number(f[n].value)])),
+      medios_de_pago: cMedios.valores().map(m => m.nombre),
+      dietas: cDietas.valores(),
+      descuentos_vencimiento: cDescuentos.valores(),
+    }, 'PUT');
+    usarConfig(guardado);
+    $('config-ok').hidden = false;
+  });
+};
+
 // --- Pestañas y formularios fijos ---
 
-const VISTAS = { menu: verMenu, stock: verStock, mesas: verMesas, usuarios: verUsuarios, reportes: verReportes, api: verApi };
+const VISTAS = { menu: verMenu, stock: verStock, mesas: verMesas, usuarios: verUsuarios, reportes: verReportes, api: verApi, config: verConfig };
 const cargar = () => VISTAS[tab]();
 
 function mostrar(cual) {
@@ -242,7 +314,7 @@ alEnviar('f-clave', async d => {
   $('clave-nueva').hidden = false;
 });
 alEnviar('f-mesa', async d => {
-  const mesa = await adm('/tables', d);
+  const mesa = await adm('/tables', { name: d.name, seats: Number(d.seats) });
   await mostrarQr(mesa.nombre, mesa.token_qr);
 });
 

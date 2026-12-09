@@ -1,5 +1,36 @@
 # Cambios
 
+## 0.7.0 — 2026-12-09
+
+El sistema se adapta a cada local: configuración editable, asientos y unión de mesas, y reservas en la API.
+Trae una migración (006), que se aplica sola al arrancar.
+
+- **Administración, pestaña Configuración**: nombre del local, moneda, unidades máximas por producto y productos
+  por envío, medios de pago, restricciones alimentarias (con la marca "pide detalle"), minutos de los avisos ámbar
+  y rojo de cocina, duración del turno de una reserva, anticipación del aviso en Mesas, plazo para confirmar una
+  reserva pendiente, días de aviso de vencimientos y escalones del descuento sugerido. Rige desde el pedido
+  siguiente; lo ya cargado no cambia.
+- **Zona horaria** del local con la variable `TIMEZONE` (vacía = Buenos Aires).
+- **Asientos por mesa**: se cargan al crear la mesa y se editan en Mesas y QR (también el nombre). Se ven en Mesas
+  y al elegir la mesa de una reserva.
+- **Unir mesas**: desde la cuenta de una mesa libre se la une a otra. Comparten una sola cuenta (la de la
+  principal), también para el QR de la mesa unida, y la principal suma los asientos. Se separan desde la principal.
+  No hay cadenas: una mesa unida no recibe otras, y una mesa con cuenta abierta no se une.
+- **Reservas en la API** (`/api/v1/reservas`), con el alcance nuevo de clave *lectura y reservas*: listar por día
+  y teléfono, crear, confirmar y cancelar. La reserva creada por la API nace **pendiente** y, si nadie la confirma
+  dentro del plazo de la configuración, pasa a **vencida** y libera la mesa.
+
+**Cambios que pueden afectar a una integración:**
+
+- Los medios de pago y las restricciones se guardan y se devuelven con el nombre de la configuración (`Efectivo`,
+  `Sin TACC`) en vez de la clave (`efectivo`, `sin_tacc`). La migración convierte lo ya cargado. Al enviar, las
+  claves viejas se siguen aceptando: se compara sin mayúsculas, acentos ni guiones.
+- `GET /api/v1/mesas` suma `asientos` y `unida_a`.
+- Una restricción desconocida responde 400 (antes 422).
+
+Siguen fijos en el código los límites de seguridad (intentos de ingreso, llamadas por minuto, tamaño de foto) y
+los tiempos de refresco de las pantallas.
+
 ## 0.6.0 — 2026-12-09
 
 Reservas, primera etapa: la agenda la carga y la maneja el personal. No trae migración (la tabla existía desde la 0.1.0).

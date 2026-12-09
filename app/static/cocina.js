@@ -1,12 +1,11 @@
-import { $, h, api, iniciar, hacer, DIETAS } from './comun.js';
+import { $, h, api, iniciar, hacer, config } from './comun.js';
 
 const hora = iso => new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const NOMBRE_DIETA = Object.fromEntries(DIETAS);
 
-// Minutos desde que entro la comanda: ambar desde los 8, rojo desde los 15.
+// Minutos desde que entro la comanda: ambar y rojo segun las opciones del local.
 function espera(iso) {
   const min = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
-  return h('span', { className: 'badge ' + (min >= 15 ? 'b-dg' : min >= 8 ? 'b-wn' : 'b-ne') }, min ? `hace ${min} min` : 'recién');
+  return h('span', { className: 'badge ' + (min >= config.cocina_demora_min ? 'b-dg' : min >= config.cocina_aviso_min ? 'b-wn' : 'b-ne') }, min ? `hace ${min} min` : 'recién');
 }
 
 // Marca y vuelve a pedir; si otro ya lo marco, igual se refresca para que se vea.
@@ -22,7 +21,7 @@ function item(i, comunes, notaComun) {
   return h('div', { className: 'fila' + (pendiente ? '' : ' hecha') },
     h('span', { className: 'cantidad' }, i.cantidad + '×'),
     h('span', { className: 'nombre' }, i.producto,
-      propias.length ? h('strong', { className: 'restriccion' }, propias.map(d => NOMBRE_DIETA[d] ?? d).join(' · ')) : '',
+      propias.length ? h('strong', { className: 'restriccion' }, propias.join(' · ')) : '',
       nota ? h('span', { className: 'nota' }, nota) : ''),
     pendiente
       ? h('button', { className: 'btn btn-ok', onclick: () => marcar(`/kitchen/items/${i.id}/ready`) }, 'Lista')
@@ -56,7 +55,7 @@ async function refrescar() {
         h('span', {}, lista[0].mesa, h('span', { className: 'cap' }, `pedido ${lista[0].tanda} · ${hora(lista[0].enviado)}`)),
         espera(lista[0].enviado)),
       comunes.length ? h('p', { className: 'cartel' },
-        h('strong', {}, 'Toda la comanda: ' + comunes.map(d => NOMBRE_DIETA[d] ?? d).join(' · ')),
+        h('strong', {}, 'Toda la comanda: ' + comunes.join(' · ')),
         notaComun ? h('span', {}, notaComun) : '') : '',
       ...lista.map(i => item(i, comunes, notaComun)),
       pendientes.length > 1

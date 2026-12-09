@@ -23,7 +23,7 @@ def test_every_api_route_requires_a_key():
     assert len(API_PATHS) >= 8
     for route in v1.router.routes:
         for method in route.methods:
-            r = client.request(method, route.path.replace("{mesa_id}", "1").replace("{pedido_id}", "1"))
+            r = client.request(method, route.path.replace("{mesa_id}", "1").replace("{pedido_id}", "1").replace("{reserva_id}", "1"))
             assert r.status_code == 401, (method, route.path)
             assert r.headers["www-authenticate"] == "Bearer"
             assert "detail" in r.json()

@@ -64,15 +64,17 @@ def test_line_total_uses_integer_cents_and_limits_quantity():
     with pytest.raises(ValueError):
         line_total_cents(100, 0)
     with pytest.raises(ValueError):
-        line_total_cents(100, 21)
+        line_total_cents(100, 100)
 
 
 def test_suggested_discount_grows_as_expiry_gets_closer():
     today = date(2026, 6, 10)
-    assert suggested_discount(None, today) == 0
-    assert suggested_discount(date(2026, 6, 20), today) == 0
-    assert suggested_discount(date(2026, 6, 16), today) == 10
-    assert suggested_discount(date(2026, 6, 13), today) == 25
-    assert suggested_discount(date(2026, 6, 11), today) == 40
-    assert suggested_discount(date(2026, 6, 10), today) == 50
-    assert suggested_discount(date(2026, 6, 1), today) == 50
+    tiers = [(7, 10), (0, 50), (3, 25), (1, 40)]
+    assert suggested_discount(None, today, tiers) == 0
+    assert suggested_discount(date(2026, 6, 10), today, []) == 0
+    assert suggested_discount(date(2026, 6, 20), today, tiers) == 0
+    assert suggested_discount(date(2026, 6, 16), today, tiers) == 10
+    assert suggested_discount(date(2026, 6, 13), today, tiers) == 25
+    assert suggested_discount(date(2026, 6, 11), today, tiers) == 40
+    assert suggested_discount(date(2026, 6, 10), today, tiers) == 50
+    assert suggested_discount(date(2026, 6, 1), today, tiers) == 50

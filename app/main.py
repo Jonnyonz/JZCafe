@@ -19,6 +19,7 @@ from jztech_core import (
 
 from app.config import Settings, load_settings
 from app.db import create_pool, migrate
+from app.options import Options, load_options
 from app.routers import admin, auth_routes, kitchen, public, reservations, staff, v1
 from app.security import RateLimiter
 
@@ -56,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         pool = await create_pool(settings.database_url)
         try:
             await migrate(pool)
+            app.state.options = await load_options(pool)
             app.state.pool = pool
             yield
         finally:
@@ -69,6 +71,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = settings
+    app.state.options = Options()  # las guardadas se cargan al arrancar (lifespan)
     app.state.print_tasks = set()  # comandas saliendo a la impresora de cocina
     # Login y configuracion inicial: 5 intentos cada 15 minutos por IP.
     app.state.login_limiter = RateLimiter(limit=5, window_seconds=15 * 60)

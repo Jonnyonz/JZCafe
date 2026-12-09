@@ -10,7 +10,7 @@ from app.printing import build_ticket, send_to_printer
 
 
 def test_ticket_tiene_mesa_items_notas_y_corte():
-    ticket = build_ticket("Mesa 3", [(2, "Café con leche", "sin azúcar", []), (1, "Medialuna", "", ["sin_tacc"])], datetime(2026, 12, 9, 14, 5))
+    ticket = build_ticket("Mesa 3", [(2, "Café con leche", "sin azúcar", []), (1, "Medialuna", "", ["Sin TACC"])], datetime(2026, 12, 9, 14, 5))
     assert ticket.startswith(b"\x1b@")
     assert b"Mesa 3" in ticket and b"09/12 14:05" in ticket
     assert "2 x Café con leche".encode("cp850") in ticket
@@ -52,6 +52,6 @@ def test_kitchen_printer_mal_escrita_no_arranca():
 
 def test_restriccion_de_toda_la_comanda_va_una_vez_arriba():
     ticket = build_ticket(
-        "Mesa 1", [(1, "Tostado", "", ["sin_tacc"]), (1, "Jugo", "", ["sin_tacc", "sin_azucar"])], datetime(2026, 12, 9, 14, 5))
+        "Mesa 1", [(1, "Tostado", "", ["Sin TACC"]), (1, "Jugo", "", ["Sin TACC", "Sin azúcar"])], datetime(2026, 12, 9, 14, 5))
     assert ticket.count(b"SIN TACC") == 1 and b"!! TODO: SIN TACC !!" in ticket
-    assert b"1 x Jugo\n!! SIN AZUCAR !!" in ticket
+    assert "1 x Jugo\n!! SIN AZÚCAR !!".encode("cp850") in ticket

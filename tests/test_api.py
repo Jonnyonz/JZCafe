@@ -324,7 +324,7 @@ def test_waiter_order_is_idempotent_and_closed_account_has_ticket_data(admin):
     assert unsafe(mozo, "POST", f"/api/staff/orders/{order}/close", json={"payment_method": "efectivo"}).status_code == 200
     closed = mozo.get(f"/api/staff/orders/{order}").json()
     assert closed["estado"] == "cerrada" and closed["total_centavos"] == 1800
-    assert closed["medio_de_pago"] == "efectivo" and closed["cerrada"]
+    assert closed["medio_de_pago"] == "Efectivo" and closed["cerrada"]
 
 
 def test_admin_listings_users_photo_and_qr(admin):
@@ -343,7 +343,7 @@ def test_admin_listings_users_photo_and_qr(admin):
     assert admin.get(f"/api/admin/products/{prod}/recipe").json() == [{"ingredient_id": ing, "quantity": 18.0}]
 
     # Mesa desactivada: su QR deja de funcionar.
-    assert admin.get("/api/admin/tables").json() == [{"id": mesa["id"], "name": "Mesa 1", "active": True}]
+    assert admin.get("/api/admin/tables").json() == [{"id": mesa["id"], "name": "Mesa 1", "active": True, "seats": 4}]
     assert admin.get(f"/api/public/tables/{mesa['token_qr']}/menu").status_code == 200
     assert unsafe(admin, "PATCH", f"/api/admin/tables/{mesa['id']}", json={"active": False}).status_code == 200
     assert admin.get(f"/api/public/tables/{mesa['token_qr']}/menu").status_code == 404
@@ -396,7 +396,8 @@ def test_api_v1_keys_scopes_reads_and_orders(admin):
     assert api.get("/api/v1/menu", headers={"Authorization": "Bearer jzc_inventada"}).status_code == 401
     menu = api.get("/api/v1/menu", headers=lectura).json()
     assert menu[0]["nombre"] == "Cafe" and menu[0]["productos"][0]["precio_centavos"] == 2500
-    assert api.get("/api/v1/mesas", headers=lectura).json() == [{"id": mesa, "nombre": "Mesa 1", "pedido_abierto": None}]
+    assert api.get("/api/v1/mesas", headers=lectura).json() == [
+        {"id": mesa, "nombre": "Mesa 1", "asientos": 4, "unida_a": None, "pedido_abierto": None}]
     assert api.get("/api/v1/stock", headers=lectura).json()[0]["stock"] == 0
 
     body = {"items": [{"client_item_id": str(uuid.uuid4()), "product_id": prod, "quantity": 2, "notes": "sin azucar"}]}
@@ -422,7 +423,7 @@ def test_api_v1_keys_scopes_reads_and_orders(admin):
     assert unsafe(admin, "POST", f"/api/staff/orders/{order}/close", json={"payment_method": "efectivo"}).status_code == 200
     sales = admin.get("/api/v1/reportes/ventas", headers=lectura).json()
     assert sales["cuentas"] == 1 and sales["total_centavos"] == 5000
-    assert sales["por_medio_de_pago"] == [{"medio_de_pago": "efectivo", "cuentas": 1, "total_centavos": 5000}]
+    assert sales["por_medio_de_pago"] == [{"medio_de_pago": "Efectivo", "cuentas": 1, "total_centavos": 5000}]
     assert sales["por_producto"][0]["unidades"] == 2
     assert admin.get("/api/v1/reportes/ventas?desde=2026-02-01&hasta=2026-01-01", headers=lectura).status_code == 400
 
@@ -447,13 +448,13 @@ def test_kitchen_groups_by_send_and_shows_diet(admin):
 
     # Una alergia sin decir a que no entra; una restriccion desconocida tampoco.
     assert pedir({"diet": ["alergia"]}).status_code == 400
-    assert pedir({"diet": ["vegano"]}).status_code == 422
+    assert pedir({"diet": ["vegano"]}).status_code == 400
     assert pedir({"diet": ["sin_tacc"]}, {}).status_code == 201
     assert pedir({"diet": ["alergia"], "notes": "mani"}).status_code == 201
 
     items = admin.get("/api/kitchen/items").json()
     assert [(i["tanda"], i["dieta"], i["estado"]) for i in items] == [
-        (1, ["sin_tacc"], "pendiente"), (1, [], "pendiente"), (2, ["alergia"], "pendiente")]
+        (1, ["Sin TACC"], "pendiente"), (1, [], "pendiente"), (2, ["Alergia"], "pendiente")]
 
     # Un item listo sigue en pantalla mientras su comanda no este completa.
     assert unsafe(admin, "POST", f"/api/kitchen/items/{items[0]['id']}/ready").status_code == 200
@@ -464,7 +465,7 @@ def test_kitchen_groups_by_send_and_shows_diet(admin):
     assert [(i["tanda"], i["estado"]) for i in admin.get("/api/kitchen/items").json()] == [(2, "pendiente")]
 
     order = admin.get("/api/staff/tables").json()[0]["pedido"]
-    assert [i["dieta"] for i in admin.get(f"/api/staff/orders/{order}").json()["items"]] == [["sin_tacc"], [], ["alergia"]]
+    assert [i["dieta"] for i in admin.get(f"/api/staff/orders/{order}").json()["items"]] == [["Sin TACC"], [], ["Alergia"]]
 
 
 def test_reservations_agenda_table_clash_and_states(admin):
@@ -507,3 +508,126 @@ def test_reservations_agenda_table_clash_and_states(admin):
 
     new_user(admin, "cocinero", "cocina")
     assert as_user(admin, "cocinero").get("/api/staff/reservations").status_code == 403
+
+
+def test_options_are_editable_and_rule_orders(admin):
+    defaults = admin.get("/api/admin/options").json()
+    assert defaults["medios_de_pago"][0] == "Efectivo" and admin.get("/api/auth/me").json()["config"] == defaults
+
+    cat = unsafe(admin, "POST", "/api/admin/categories", json={"name": "Bar"}).json()["id"]
+    prod = unsafe(admin, "POST", "/api/admin/products", json={"category_id": cat, "name": "Agua", "price_cents": 100}).json()["id"]
+    mesa = unsafe(admin, "POST", "/api/admin/tables", json={"name": "Mesa 1", "seats": 6}).json()["id"]
+
+    def pedir(**item):
+        body = {"items": [{"client_item_id": str(uuid.uuid4()), "product_id": prod, "quantity": 1, **item}]}
+        return unsafe(admin, "POST", f"/api/staff/tables/{mesa}/orders", json=body)
+
+    nuevas = {**defaults, "nombre_local": "La Esquina", "max_cantidad": 2, "medios_de_pago": ["Efectivo", "Cuenta corriente"],
+              "dietas": [{"nombre": "Vegano", "detalle": False}], "cocina_aviso_min": 5, "cocina_demora_min": 10}
+    assert unsafe(admin, "PUT", "/api/admin/options", json={**nuevas, "cocina_demora_min": 1}).status_code == 422
+    assert unsafe(admin, "PUT", "/api/admin/options", json={**nuevas, "medios_de_pago": ["Efectivo", "efectivo"]}).status_code == 422
+    assert unsafe(admin, "PUT", "/api/admin/options", json=nuevas).status_code == 200
+    assert admin.get("/api/auth/me").json()["config"]["nombre_local"] == "La Esquina"
+
+    # Las opciones nuevas rigen en el pedido siguiente.
+    assert pedir(quantity=3).status_code == 400
+    assert pedir(diet=["Sin TACC"]).status_code == 400
+    assert pedir(diet=["vegano"], quantity=2).status_code == 201
+    order = admin.get("/api/staff/tables").json()[0]["pedido"]
+    assert admin.get(f"/api/staff/orders/{order}").json()["items"][0]["dieta"] == ["Vegano"]
+    assert unsafe(admin, "POST", f"/api/staff/orders/{order}/close", json={"payment_method": "Tarjeta"}).status_code == 400
+    assert unsafe(admin, "POST", f"/api/staff/orders/{order}/close", json={"payment_method": "cuenta corriente"}).status_code == 200
+    assert admin.get(f"/api/staff/orders/{order}").json()["medio_de_pago"] == "Cuenta corriente"
+
+    new_user(admin, "mozo2", "camarero")
+    assert as_user(admin, "mozo2").get("/api/admin/options").status_code == 403
+
+
+def test_merged_tables_share_the_account_and_seats(admin):
+    cat = unsafe(admin, "POST", "/api/admin/categories", json={"name": "Bar"}).json()["id"]
+    prod = unsafe(admin, "POST", "/api/admin/products", json={"category_id": cat, "name": "Agua", "price_cents": 100}).json()["id"]
+    a = unsafe(admin, "POST", "/api/admin/tables", json={"name": "Mesa 1", "seats": 4}).json()
+    b = unsafe(admin, "POST", "/api/admin/tables", json={"name": "Mesa 2", "seats": 2}).json()
+    c = unsafe(admin, "POST", "/api/admin/tables", json={"name": "Mesa 3"}).json()
+    item = lambda: {"items": [{"client_item_id": str(uuid.uuid4()), "product_id": prod, "quantity": 1}]}
+
+    assert unsafe(admin, "POST", f"/api/staff/tables/{b['id']}/merge", json={"into": b["id"]}).status_code == 400
+    assert unsafe(admin, "POST", f"/api/staff/tables/{b['id']}/merge", json={"into": a["id"]}).status_code == 200
+    # No hay cadenas: ni unir a una mesa que ya esta unida, ni unir una que tiene otras.
+    assert unsafe(admin, "POST", f"/api/staff/tables/{c['id']}/merge", json={"into": b["id"]}).status_code == 409
+    assert unsafe(admin, "POST", f"/api/staff/tables/{a['id']}/merge", json={"into": c["id"]}).status_code == 409
+
+    mesas = {m["nombre"]: m for m in admin.get("/api/staff/tables").json()}
+    assert mesas["Mesa 1"]["asientos"] == 6 and mesas["Mesa 1"]["unidas"] == ["Mesa 2"]
+    assert mesas["Mesa 2"]["unida_a"] == {"id": a["id"], "nombre": "Mesa 1"}
+
+    # El pedido del camarero en la mesa unida y el del QR de esa mesa caen en la cuenta de la principal.
+    pedido = unsafe(admin, "POST", f"/api/staff/tables/{b['id']}/orders", json=item()).json()["pedido"]
+    por_qr = anonymous(admin).post(f"/api/public/tables/{b['token_qr']}/orders", json=item())
+    assert por_qr.status_code == 201 and por_qr.json()["pedido"] == pedido
+    assert admin.get(f"/api/public/tables/{b['token_qr']}/menu").json()["mesa"] == "Mesa 1"
+    login(admin, "admin")
+    mesas = {m["nombre"]: m["pedido"] for m in admin.get("/api/staff/tables").json()}
+    assert mesas == {"Mesa 1": pedido, "Mesa 2": pedido, "Mesa 3": None}
+
+    # Una mesa con cuenta abierta no se une; separada, vuelve a tener la suya.
+    assert unsafe(admin, "POST", f"/api/staff/tables/{a['id']}/merge", json={"into": c["id"]}).status_code == 409
+    assert unsafe(admin, "POST", f"/api/staff/tables/{b['id']}/unmerge").status_code == 200
+    assert unsafe(admin, "POST", f"/api/staff/tables/{b['id']}/unmerge").status_code == 409
+    mesas = {m["nombre"]: (m["asientos"], m["pedido"]) for m in admin.get("/api/staff/tables").json()}
+    assert mesas["Mesa 1"] == (4, pedido) and mesas["Mesa 2"] == (2, None)
+
+    # Editar asientos y nombre; desactivar una principal suelta a las unidas.
+    assert unsafe(admin, "PATCH", f"/api/admin/tables/{c['id']}", json={"seats": 8, "name": "Salon"}).status_code == 200
+    unsafe(admin, "POST", f"/api/staff/tables/{b['id']}/merge", json={"into": c["id"]})
+    unsafe(admin, "PATCH", f"/api/admin/tables/{c['id']}", json={"active": False})
+    assert {m["nombre"]: m["unida_a"] for m in admin.get("/api/staff/tables").json()} == {"Mesa 1": None, "Mesa 2": None}
+
+
+def test_api_v1_reservations_hold_confirm_and_cancel(admin):
+    import asyncio
+    from datetime import datetime, timedelta
+
+    from app.domain import LOCAL_TZ
+
+    mesa = unsafe(admin, "POST", "/api/admin/tables", json={"name": "Mesa 1"}).json()["id"]
+    claves = {}
+    for scope in ("lectura", "reservas"):
+        r = unsafe(admin, "POST", "/api/admin/api-keys", json={"name": scope, "scope": scope})
+        claves[scope] = {"Authorization": "Bearer " + r.json()["clave"]}
+    soon = datetime.now(LOCAL_TZ) + timedelta(hours=1)
+    body = {"customer_name": "Ana", "phone": "+54 11 5555 1234", "party_size": 2, "day": soon.date().isoformat(),
+            "at": soon.strftime("%H:%M"), "table_id": mesa}
+    api = anonymous(admin)
+
+    assert api.post("/api/v1/reservas", json=body, headers=claves["lectura"]).status_code == 403
+    nueva = api.post("/api/v1/reservas", json=body, headers=claves["reservas"])
+    assert nueva.status_code == 201, nueva.text
+    r = nueva.json()
+    assert r["estado"] == "pendiente" and r["vence"] and r["mesa"] == "Mesa 1" and r["telefono"] == "+541155551234"
+    # La pendiente ya ocupa la mesa.
+    assert api.post("/api/v1/reservas", json=body, headers=claves["reservas"]).status_code == 409
+
+    ok = api.post(f"/api/v1/reservas/{r['id']}/confirmar", headers=claves["reservas"]).json()
+    assert ok["estado"] == "confirmada" and ok["vence"] is None
+    listed = api.get(f"/api/v1/reservas?dia={body['day']}&telefono=%2B541155551234", headers=claves["lectura"]).json()
+    assert [x["id"] for x in listed] == [r["id"]]
+    assert api.get(f"/api/v1/reservas?dia={body['day']}&telefono=1199990000", headers=claves["lectura"]).json() == []
+    assert api.post(f"/api/v1/reservas/{r['id']}/cancelar", headers=claves["reservas"]).json()["estado"] == "cancelada"
+    assert api.post(f"/api/v1/reservas/{r['id']}/confirmar", headers=claves["reservas"]).status_code == 409
+    assert api.post("/api/v1/reservas/9999/cancelar", headers=claves["reservas"]).status_code == 404
+
+    # Una pendiente que nadie confirma a tiempo vence sola y libera la mesa.
+    otra = api.post("/api/v1/reservas", json=body, headers=claves["reservas"]).json()
+
+    async def vencer():
+        conn = await asyncpg.connect(DB)
+        try:
+            await conn.execute("UPDATE reservations SET hold_expires_at = now() - interval '1 minute' WHERE id = $1", otra["id"])
+        finally:
+            await conn.close()
+
+    asyncio.run(vencer())
+    assert api.post(f"/api/v1/reservas/{otra['id']}/confirmar", headers=claves["reservas"]).status_code == 409
+    assert api.get(f"/api/v1/reservas?dia={body['day']}", headers=claves["lectura"]).json()[-1]["estado"] == "vencida"
+    assert api.post("/api/v1/reservas", json={**body, "confirmed": True}, headers=claves["reservas"]).json()["estado"] == "confirmada"

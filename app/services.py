@@ -14,9 +14,17 @@ from typing import Any, Iterable, Sequence
 from fastapi import HTTPException
 
 from app.domain import Lot, allocate_fefo
+from app.options import Options, canonical
 
-PAYMENT_METHODS = ("efectivo", "tarjeta", "mercadopago", "transferencia")
 CONSUMING_REASONS = ("venta", "sin_stock_registrado")
+
+
+async def resolve_table(conn: Any, table_id: int) -> int | None:
+    """La mesa donde va la cuenta: la principal si esta unida a otra. None si no existe o esta inactiva."""
+    row = await conn.fetchrow("SELECT id, merged_into FROM tables WHERE id = $1 AND active", table_id)
+    if row is None:
+        return None
+    return row["merged_into"] or row["id"]
 
 
 async def get_or_open_order(conn: Any, table_id: int, source: str, user_id: int | None) -> int:
@@ -146,13 +154,20 @@ async def add_items(
     *,
     status: str,
     user_id: int | None,
+    opts: Options,
 ) -> list[int]:
     """Agrega items a la cuenta. status='pendiente' los manda a cocina y descuenta stock.
 
     Un client_item_id ya existente se ignora: reenviar el mismo pedido no duplica nada.
     """
     created: list[int] = []
+    items = list(items)
+    if len(items) > opts.max_lineas:
+        raise HTTPException(status_code=400, detail=f"Hasta {opts.max_lineas} productos distintos por envio.")
+    needs_detail = {d.nombre: d.detalle for d in opts.dietas}
     for item in items:
+        if item["quantity"] > opts.max_cantidad:
+            raise HTTPException(status_code=400, detail=f"Hasta {opts.max_cantidad} unidades por producto.")
         product = await conn.fetchrow(
             "SELECT id, price_cents FROM products WHERE id = $1 AND active",
             item["product_id"],
@@ -160,10 +175,18 @@ async def add_items(
         if product is None:
             raise HTTPException(status_code=400, detail="Producto no disponible.")
 
-        diet = sorted(set(item.get("diet") or []))
+        # Se guarda el nombre tal como esta en las opciones; 'sin_tacc' y 'Sin TACC' son lo mismo.
+        diet = []
+        for wanted in item.get("diet") or []:
+            name = canonical(wanted, needs_detail)
+            if name is None:
+                raise HTTPException(status_code=400, detail=f"Restriccion desconocida: {wanted}.")
+            if name not in diet:
+                diet.append(name)
         notes = item.get("notes", "")
-        if "alergia" in diet and not notes.strip():
-            raise HTTPException(status_code=400, detail="Indica a que es la alergia en la aclaracion.")
+        missing = next((d for d in diet if needs_detail[d] and not notes.strip()), None)
+        if missing:
+            raise HTTPException(status_code=400, detail=f"Falta el detalle de la restriccion {missing} en la aclaracion.")
 
         client_item_id = item.get("client_item_id") or uuid.uuid4()
         row = await conn.fetchrow(
@@ -212,9 +235,10 @@ async def send_drafts(conn: Any, order_id: int, user_id: int | None) -> list[int
     return [draft["id"] for draft in drafts]
 
 
-async def close_order(conn: Any, order_id: int, payment_method: str) -> int:
+async def close_order(conn: Any, order_id: int, payment_method: str, opts: Options) -> int:
     """Cierra la cuenta con el total calculado en el servidor. Devuelve el total en centavos."""
-    if payment_method not in PAYMENT_METHODS:
+    payment_method = canonical(payment_method, opts.medios_de_pago)
+    if payment_method is None:
         raise HTTPException(status_code=400, detail="Medio de pago no valido.")
     drafts = await conn.fetchval(
         "SELECT count(*) FROM order_items WHERE order_id = $1 AND status = 'borrador'",

@@ -1,4 +1,4 @@
-import { $, h, api, sesion, marco, icono, PANTALLAS } from './comun.js';
+import { $, h, api, sesion, marco, icono, config, PANTALLAS } from './comun.js';
 
 const permitidas = rol => PANTALLAS.filter(p => p.roles.includes(rol));
 
@@ -10,7 +10,7 @@ async function indicadores(rol) {
   let [mesas, cocina, vencen] = await Promise.all([
     rol === 'cocina' ? null : pedir('/staff/tables'),
     rol === 'camarero' ? null : pedir('/kitchen/items'),
-    rol === 'admin' ? pedir('/admin/reports/expiring?days=7') : null,
+    rol === 'admin' ? pedir('/admin/reports/expiring') : null,
   ]);
   const reservas = rol === 'cocina' ? null : await pedir('/staff/reservations');
   const tarjetas = [];
@@ -28,7 +28,7 @@ async function indicadores(rol) {
     tarjetas.push(kpi('Reservas de hoy', vigentes.length,
       vigentes.length ? `la próxima a las ${vigentes[0].hora}` : 'ninguna por llegar'));
   }
-  if (vencen) tarjetas.push(kpi('Lotes por vencer', vencen.length, 'en los próximos 7 días'));
+  if (vencen) tarjetas.push(kpi('Lotes por vencer', vencen.length, `en los próximos ${config.vencimiento_aviso_dias} días`));
   $('kpis').replaceChildren(...tarjetas);
   $('kpis').hidden = !tarjetas.length;
 }

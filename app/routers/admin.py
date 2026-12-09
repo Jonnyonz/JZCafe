@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from app.auth import require_role
 from app.domain import local_today, suggested_discount
+from app.options import Options, opts, save_options
 from app.security import hash_api_key, hash_table_token, image_extension, new_api_key, new_table_token
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -31,12 +32,14 @@ class UserPatch(BaseModel):
 
 
 class TablePatch(BaseModel):
-    active: bool
+    active: bool | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=40)
+    seats: int | None = Field(default=None, ge=1, le=99)
 
 
 class ApiKeyIn(BaseModel):
     name: str = Field(min_length=1, max_length=60)
-    scope: Literal["lectura", "pedidos"]
+    scope: Literal["lectura", "pedidos", "reservas"]
 
 
 class QrIn(BaseModel):
@@ -96,19 +99,47 @@ async def get_recipe(product_id: int, request: Request, user: dict = Depends(ADM
 
 @router.get("/tables")
 async def list_tables(request: Request, user: dict = Depends(ADMIN)) -> list[dict]:
-    rows = await request.app.state.pool.fetch("SELECT id, name, active FROM tables ORDER BY name")
+    rows = await request.app.state.pool.fetch("SELECT id, name, active, seats FROM tables ORDER BY name")
     return [dict(r) for r in rows]
 
 
 @router.patch("/tables/{table_id}")
 async def update_table(table_id: int, body: TablePatch, request: Request, user: dict = Depends(ADMIN)) -> dict:
-    """Una mesa desactivada deja de aparecer y su QR deja de funcionar."""
-    row = await request.app.state.pool.fetchrow(
-        "UPDATE tables SET active = $2 WHERE id = $1 RETURNING id", table_id, body.active
-    )
-    if row is None:
-        raise HTTPException(status_code=404, detail="Mesa no encontrada.")
+    """Nombre, asientos y activa. Una mesa desactivada deja de aparecer, su QR deja de funcionar y se separa de las que tenia unidas."""
+    async with request.app.state.pool.acquire() as conn:
+        async with conn.transaction():
+            try:
+                row = await conn.fetchrow(
+                    """
+                    UPDATE tables SET active = COALESCE($2, active), name = COALESCE($3, name), seats = COALESCE($4, seats),
+                                      merged_into = CASE WHEN $2 IS FALSE THEN NULL ELSE merged_into END
+                    WHERE id = $1 RETURNING id
+                    """,
+                    table_id,
+                    body.active,
+                    body.name,
+                    body.seats,
+                )
+            except asyncpg.UniqueViolationError:
+                raise HTTPException(status_code=409, detail="Ya existe una mesa con ese nombre.")
+            if row is None:
+                raise HTTPException(status_code=404, detail="Mesa no encontrada.")
+            if body.active is False:
+                await conn.execute("UPDATE tables SET merged_into = NULL WHERE merged_into = $1", table_id)
     return {"ok": True}
+
+
+@router.get("/options")
+async def get_options(request: Request, user: dict = Depends(ADMIN)) -> dict:
+    return opts(request).model_dump()
+
+
+@router.put("/options")
+async def put_options(body: Options, request: Request, user: dict = Depends(ADMIN)) -> dict:
+    """Reemplaza todas las opciones del local. Rigen desde el proximo pedido; lo ya cargado no cambia."""
+    await save_options(request.app.state.pool, body)
+    request.app.state.options = body
+    return body.model_dump()
 
 
 @router.get("/users")
@@ -221,6 +252,7 @@ class WasteIn(BaseModel):
 
 class TableIn(BaseModel):
     name: str = Field(min_length=1, max_length=40)
+    seats: int = Field(default=4, ge=1, le=99)
 
 
 class UserIn(BaseModel):
@@ -403,9 +435,10 @@ async def create_table(body: TableIn, request: Request, user: dict = Depends(ADM
     token = new_table_token()
     try:
         row = await request.app.state.pool.fetchrow(
-            "INSERT INTO tables (name, token_hash) VALUES ($1, $2) RETURNING id",
+            "INSERT INTO tables (name, token_hash, seats) VALUES ($1, $2, $3) RETURNING id",
             body.name,
             hash_table_token(token),
+            body.seats,
         )
     except asyncpg.UniqueViolationError:
         raise HTTPException(status_code=409, detail="Ya existe una mesa con ese nombre.")
@@ -461,8 +494,11 @@ async def top_products(request: Request, days: int = 30, user: dict = Depends(AD
 
 
 @router.get("/reports/expiring")
-async def expiring(request: Request, days: int = 7, user: dict = Depends(ADMIN)) -> list[dict]:
-    """Lotes que vencen en los proximos dias, con el descuento sugerido para moverlos."""
+async def expiring(request: Request, days: int | None = None, user: dict = Depends(ADMIN)) -> list[dict]:
+    """Lotes que vencen en los proximos dias (por defecto, los de las opciones), con el descuento sugerido para moverlos."""
+    o = opts(request)
+    days = o.vencimiento_aviso_dias if days is None else days
+    tiers = [(t.dias, t.pct) for t in o.descuentos_vencimiento]
     if not 0 <= days <= 60:
         raise HTTPException(status_code=400, detail="days debe estar entre 0 y 60.")
     today = local_today()
@@ -483,7 +519,7 @@ async def expiring(request: Request, days: int = 7, user: dict = Depends(ADMIN))
             "insumo": r["insumo"],
             "cantidad": float(r["quantity"]),
             "vence": r["expires_on"].isoformat(),
-            "descuento_sugerido_pct": suggested_discount(r["expires_on"], today),
+            "descuento_sugerido_pct": suggested_discount(r["expires_on"], today, tiers),
         }
         for r in rows
     ]

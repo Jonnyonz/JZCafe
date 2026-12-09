@@ -1,8 +1,8 @@
-"""Reservas: agenda que carga y maneja el personal (camarero y administrador).
+"""Reservas: agenda que maneja el personal (camarero y administrador).
 
-Primera etapa: la reserva la anota el personal (por telefono, WhatsApp o en el local) y nace
-confirmada. El modelo ya contempla la confirmacion por WhatsApp y el enlace de cancelacion
-(migracion 003), que todavia no tienen rutas.
+Las funciones de este modulo tambien las usa la API de integraciones (app/routers/v1.py), que es
+por donde entra una reserva pedida por WhatsApp: nace 'pendiente', con un plazo para confirmarla.
+Las que carga el personal nacen confirmadas.
 """
 
 from __future__ import annotations
@@ -18,15 +18,19 @@ from pydantic import BaseModel, Field
 
 from app.auth import require_role
 from app.domain import LOCAL_TZ, local_today
+from app.options import Options, opts
 
 router = APIRouter(prefix="/api/staff/reservations", tags=["reservas"])
 STAFF = require_role("camarero", "admin")
 
 ACTIVE = ("pendiente", "confirmada")
-# Cuanto ocupa una mesa cada reserva: dos reservas de la misma mesa no pueden estar mas cerca que esto.
-# ponytail: valor fijo; pasarlo a configuracion si un local necesita otro turno.
-TURN = timedelta(minutes=90)
 PHONE = re.compile(r"^\+?[0-9]{8,15}$")
+
+SELECT = """
+    SELECT r.id, r.customer_name, r.phone, r.party_size, r.reserved_for, r.table_id, t.name AS mesa,
+           r.status, r.notes, r.hold_expires_at
+    FROM reservations r LEFT JOIN tables t ON t.id = r.table_id
+"""
 
 
 class ReservationIn(BaseModel):
@@ -50,8 +54,8 @@ class ReservationPatch(BaseModel):
     status: Literal["confirmada", "cancelada", "cumplida", "no_show"] | None = None
 
 
-def _phone(value: str) -> str:
-    """Deja solo el + y los digitos; el personal lo escribe con espacios y guiones."""
+def clean_phone(value: str) -> str:
+    """Deja solo el + y los digitos; se suele escribir con espacios y guiones."""
     clean = re.sub(r"[\s\-().]", "", value)
     if not PHONE.match(clean):
         raise HTTPException(status_code=400, detail="El telefono debe tener entre 8 y 15 digitos.")
@@ -65,10 +69,37 @@ def _name(value: str) -> str:
     return clean
 
 
-async def _check_table(conn: Any, table_id: int, when: datetime, exclude_id: int | None) -> None:
+def as_dict(r: Any) -> dict:
+    return {
+        "id": r["id"],
+        "nombre": r["customer_name"],
+        "telefono": r["phone"],
+        "personas": r["party_size"],
+        "cuando": r["reserved_for"],
+        "hora": r["reserved_for"].astimezone(LOCAL_TZ).strftime("%H:%M"),
+        "mesa_id": r["table_id"],
+        "mesa": r["mesa"],
+        "estado": r["status"],
+        "notas": r["notes"],
+        # Solo una reserva sin confirmar tiene plazo.
+        "vence": r["hold_expires_at"] if r["status"] == "pendiente" else None,
+    }
+
+
+async def expire_holds(conn: Any) -> None:
+    """Una reserva pendiente que nadie confirmo a tiempo deja de ocupar lugar. Se aplica al consultar: no hay tarea de fondo."""
+    await conn.execute("UPDATE reservations SET status = 'vencida' WHERE status = 'pendiente' AND hold_expires_at < now()")
+
+
+async def _check_table(conn: Any, o: Options, table_id: int, when: datetime, exclude_id: int | None) -> None:
     """La mesa existe y no tiene otra reserva vigente dentro del turno. Bloquea la mesa: dos altas a la vez no se pisan."""
-    if await conn.fetchval("SELECT 1 FROM tables WHERE id = $1 AND active FOR UPDATE", table_id) is None:
+    table = await conn.fetchrow("SELECT merged_into FROM tables WHERE id = $1 AND active FOR UPDATE", table_id)
+    if table is None:
         raise HTTPException(status_code=404, detail="Mesa no encontrada.")
+    if table["merged_into"] is not None:
+        raise HTTPException(status_code=409, detail="Esa mesa esta unida a otra: reserva la principal.")
+    await expire_holds(conn)
+    turn = timedelta(minutes=o.reserva_turno_min)
     clash = await conn.fetchval(
         """
         SELECT reserved_for FROM reservations
@@ -80,107 +111,105 @@ async def _check_table(conn: Any, table_id: int, when: datetime, exclude_id: int
         list(ACTIVE),
         exclude_id,
         when,
-        TURN,
+        turn,
     )
     if clash is not None:
         at = clash.astimezone(LOCAL_TZ).strftime("%H:%M")
         raise HTTPException(status_code=409, detail=f"Esa mesa ya tiene una reserva a las {at}.")
 
 
+async def list_reservations(pool: Any, day: date, phone: str | None = None) -> list[dict]:
+    start = datetime.combine(day, time.min, LOCAL_TZ)
+    async with pool.acquire() as conn:
+        await expire_holds(conn)
+        rows = await conn.fetch(
+            SELECT + " WHERE r.reserved_for >= $1 AND r.reserved_for < $2 AND ($3::text IS NULL OR r.phone = $3)"
+            " ORDER BY r.reserved_for, r.id",
+            start,
+            start + timedelta(days=1),
+            phone,
+        )
+    return [as_dict(r) for r in rows]
+
+
+async def create_reservation(conn: Any, o: Options, body: ReservationIn, *, confirmed: bool) -> dict:
+    """Dentro de una transaccion. Sin confirmar, queda 'pendiente' hasta que venza el plazo de las opciones."""
+    if body.day < local_today():
+        raise HTTPException(status_code=400, detail="Esa fecha ya paso.")
+    when = datetime.combine(body.day, body.at, LOCAL_TZ)
+    name, phone = _name(body.customer_name), clean_phone(body.phone)
+    if body.table_id is not None:
+        await _check_table(conn, o, body.table_id, when, None)
+    new_id = await conn.fetchval(
+        """
+        INSERT INTO reservations
+            (customer_name, phone, party_size, reserved_for, table_id, status, hold_expires_at, cancel_token_hash, notes)
+        VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6 = 'pendiente' THEN now() + $7::interval ELSE $4 END, $8, $9)
+        RETURNING id
+        """,
+        name,
+        phone,
+        body.party_size,
+        when,
+        body.table_id,
+        "confirmada" if confirmed else "pendiente",
+        timedelta(minutes=o.reserva_espera_min),
+        # Todavia no hay enlace de cancelacion: el token se descarta y queda solo un hash unico.
+        hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
+        body.notes.strip(),
+    )
+    return as_dict(await conn.fetchrow(SELECT + " WHERE r.id = $1", new_id))
+
+
+async def change_reservation(conn: Any, o: Options, reservation_id: int, body: ReservationPatch) -> dict:
+    """Dentro de una transaccion. Cambia datos, mesa o estado; table_id en null saca la mesa asignada."""
+    sent = body.model_fields_set
+    await expire_holds(conn)
+    row = await conn.fetchrow("SELECT * FROM reservations WHERE id = $1 FOR UPDATE", reservation_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Reserva no encontrada.")
+    local = row["reserved_for"].astimezone(LOCAL_TZ)
+    when = datetime.combine(body.day or local.date(), body.at or local.timetz().replace(tzinfo=None), LOCAL_TZ)
+    table_id = body.table_id if "table_id" in sent else row["table_id"]
+    status = body.status or row["status"]
+    if table_id is not None and status in ACTIVE:
+        await _check_table(conn, o, table_id, when, reservation_id)
+    await conn.execute(
+        """
+        UPDATE reservations
+        SET customer_name = $2, phone = $3, party_size = $4, reserved_for = $5, table_id = $6, notes = $7, status = $8
+        WHERE id = $1
+        """,
+        reservation_id,
+        _name(body.customer_name) if body.customer_name is not None else row["customer_name"],
+        clean_phone(body.phone) if body.phone is not None else row["phone"],
+        body.party_size or row["party_size"],
+        when,
+        table_id,
+        body.notes.strip() if body.notes is not None else row["notes"],
+        status,
+    )
+    return as_dict(await conn.fetchrow(SELECT + " WHERE r.id = $1", reservation_id))
+
+
 @router.get("")
 async def agenda(request: Request, day: date | None = None, user: dict = Depends(STAFF)) -> dict:
     """Reservas de un dia (por defecto hoy, hora del local), en orden de horario."""
     day = day or local_today()
-    start = datetime.combine(day, time.min, LOCAL_TZ)
-    rows = await request.app.state.pool.fetch(
-        """
-        SELECT r.id, r.customer_name, r.phone, r.party_size, r.reserved_for, r.table_id, t.name AS mesa,
-               r.status, r.notes
-        FROM reservations r LEFT JOIN tables t ON t.id = r.table_id
-        WHERE r.reserved_for >= $1 AND r.reserved_for < $2
-        ORDER BY r.reserved_for, r.id
-        """,
-        start,
-        start + timedelta(days=1),
-    )
-    return {
-        "dia": day.isoformat(),
-        "reservas": [
-            {
-                "id": r["id"],
-                "nombre": r["customer_name"],
-                "telefono": r["phone"],
-                "personas": r["party_size"],
-                "hora": r["reserved_for"].astimezone(LOCAL_TZ).strftime("%H:%M"),
-                "mesa_id": r["table_id"],
-                "mesa": r["mesa"],
-                "estado": r["status"],
-                "notas": r["notes"],
-            }
-            for r in rows
-        ],
-    }
+    return {"dia": day.isoformat(), "reservas": await list_reservations(request.app.state.pool, day)}
 
 
 @router.post("", status_code=201)
 async def create(body: ReservationIn, request: Request, user: dict = Depends(STAFF)) -> dict:
-    if body.day < local_today():
-        raise HTTPException(status_code=400, detail="Esa fecha ya paso.")
-    when = datetime.combine(body.day, body.at, LOCAL_TZ)
-    name, phone = _name(body.customer_name), _phone(body.phone)
     async with request.app.state.pool.acquire() as conn:
         async with conn.transaction():
-            if body.table_id is not None:
-                await _check_table(conn, body.table_id, when, None)
-            new_id = await conn.fetchval(
-                """
-                INSERT INTO reservations
-                    (customer_name, phone, party_size, reserved_for, table_id, status, hold_expires_at,
-                     cancel_token_hash, notes)
-                VALUES ($1, $2, $3, $4, $5, 'confirmada', $4, $6, $7)
-                RETURNING id
-                """,
-                name,
-                phone,
-                body.party_size,
-                when,
-                body.table_id,
-                # Todavia no hay enlace de cancelacion: el token se descarta y queda solo un hash unico.
-                hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
-                body.notes.strip(),
-            )
-    return {"id": new_id}
+            created = await create_reservation(conn, opts(request), body, confirmed=True)
+    return {"id": created["id"]}
 
 
 @router.patch("/{reservation_id}")
 async def update(reservation_id: int, body: ReservationPatch, request: Request, user: dict = Depends(STAFF)) -> dict:
-    """Cambia datos, mesa o estado. Mandar table_id en null saca la mesa asignada."""
-    sent = body.model_fields_set
     async with request.app.state.pool.acquire() as conn:
         async with conn.transaction():
-            row = await conn.fetchrow("SELECT * FROM reservations WHERE id = $1 FOR UPDATE", reservation_id)
-            if row is None:
-                raise HTTPException(status_code=404, detail="Reserva no encontrada.")
-            local = row["reserved_for"].astimezone(LOCAL_TZ)
-            when = datetime.combine(body.day or local.date(), body.at or local.timetz().replace(tzinfo=None), LOCAL_TZ)
-            table_id = body.table_id if "table_id" in sent else row["table_id"]
-            status = body.status or row["status"]
-            if table_id is not None and status in ACTIVE:
-                await _check_table(conn, table_id, when, reservation_id)
-            await conn.execute(
-                """
-                UPDATE reservations
-                SET customer_name = $2, phone = $3, party_size = $4, reserved_for = $5, table_id = $6,
-                    notes = $7, status = $8
-                WHERE id = $1
-                """,
-                reservation_id,
-                _name(body.customer_name) if body.customer_name is not None else row["customer_name"],
-                _phone(body.phone) if body.phone is not None else row["phone"],
-                body.party_size or row["party_size"],
-                when,
-                table_id,
-                body.notes.strip() if body.notes is not None else row["notes"],
-                status,
-            )
+            await change_reservation(conn, opts(request), reservation_id, body)
     return {"ok": True}
