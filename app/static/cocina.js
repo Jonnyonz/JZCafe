@@ -14,13 +14,16 @@ const marcar = ruta => hacer(async () => {
   try { await api(ruta, 'POST'); } finally { await refrescar(); }
 });
 
-function item(i) {
+// `comunes` y `notaComun` ya salen en el cartel de la comanda: en el renglon va solo lo propio del item.
+function item(i, comunes, notaComun) {
   const pendiente = i.estado === 'pendiente';
+  const propias = i.dieta.filter(d => !comunes.includes(d));
+  const nota = i.notas === notaComun ? '' : i.notas;
   return h('div', { className: 'fila' + (pendiente ? '' : ' hecha') },
     h('span', { className: 'cantidad' }, i.cantidad + '×'),
     h('span', { className: 'nombre' }, i.producto,
-      i.dieta.length ? h('strong', { className: 'restriccion' }, i.dieta.map(d => NOMBRE_DIETA[d] ?? d).join(' · ')) : '',
-      i.notas ? h('span', { className: 'nota' }, i.notas) : ''),
+      propias.length ? h('strong', { className: 'restriccion' }, propias.map(d => NOMBRE_DIETA[d] ?? d).join(' · ')) : '',
+      nota ? h('span', { className: 'nota' }, nota) : ''),
     pendiente
       ? h('button', { className: 'btn btn-ok', onclick: () => marcar(`/kitchen/items/${i.id}/ready`) }, 'Lista')
       : h('span', { className: 'badge b-ok' }, 'Lista'));
@@ -45,11 +48,17 @@ async function refrescar() {
   $('comandas').replaceChildren(...[...comandas.values()].map(lista => {
     const pendientes = lista.filter(i => i.estado === 'pendiente');
     const alerta = lista.some(i => i.dieta.length);
+    // Con un solo item no hay nada que juntar: la restriccion ya se lee en su renglon.
+    const comunes = lista.length > 1 ? lista[0].dieta.filter(d => lista.every(i => i.dieta.includes(d))) : [];
+    const notaComun = comunes.length && lista.every(i => i.notas === lista[0].notas) ? lista[0].notas : null;
     return h('article', { className: 'tarjeta comanda' + (alerta ? ' alerta' : '') },
       h('h2', {},
         h('span', {}, lista[0].mesa, h('span', { className: 'cap' }, `pedido ${lista[0].tanda} · ${hora(lista[0].enviado)}`)),
         espera(lista[0].enviado)),
-      ...lista.map(item),
+      comunes.length ? h('p', { className: 'cartel' },
+        h('strong', {}, 'Toda la comanda: ' + comunes.map(d => NOMBRE_DIETA[d] ?? d).join(' · ')),
+        notaComun ? h('span', {}, notaComun) : '') : '',
+      ...lista.map(i => item(i, comunes, notaComun)),
       pendientes.length > 1
         ? h('button', { className: 'btn btn-ok toda', onclick: () => marcar(`/kitchen/items/${pendientes[0].id}/ready-all`) }, 'Comanda lista')
         : '');

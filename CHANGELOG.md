@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.5.1 — 2026-12-09
+
+- **Restricción para todo el pedido**: en el menú del QR y en la cuenta del camarero hay un bloque para marcar
+  Sin TACC, Sin azúcar o Alergia (con su detalle) una sola vez; al enviar se aplica a todos los productos de ese
+  envío. Marcar producto por producto sigue existiendo, para la mesa donde solo uno tiene la restricción.
+- **Cartel en cocina**: cuando toda la comanda comparte una restricción, sale un cartel rojo arriba de la tarjeta
+  ("Toda la comanda: Sin TACC") en vez de repetirlo en cada renglón. En la comanda impresa sale una vez arriba
+  (`!! TODO: SIN TACC !!`). Lo que es de un solo producto sigue en su renglón.
+
 ## 0.5.0 — 2026-12-09
 
 Cocina ordenada por comanda y restricciones alimentarias por producto. Trae una migración (005), que se aplica sola al arrancar.

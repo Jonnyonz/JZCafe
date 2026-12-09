@@ -1,4 +1,6 @@
-import { $, h, api, iniciar, hacer, plata, uuid, casillasDieta, etiquetasDieta } from './comun.js';
+import { $, h, api, iniciar, hacer, plata, uuid, casillasDieta, etiquetasDieta, dietaGeneral } from './comun.js';
+
+const general = dietaGeneral($('general'));
 
 const dieta = casillasDieta();
 $('dietas').replaceWith(dieta.nodo);
@@ -74,6 +76,7 @@ function cambio(datos) {
 function mostrarMesas() {
   mesa = null;
   carro = [];
+  general.limpiar();
   $('cuenta').hidden = true;
   $('mesas').hidden = false;
   $('titulo').textContent = 'Mesas';
@@ -84,6 +87,7 @@ function abrirMesa(m) {
   mesa = { ...m };
   cuenta = { items: [] };
   carro = [];
+  general.limpiar();
   $('mesas').hidden = true;
   $('cuenta').hidden = false;
   pintarCuenta();
@@ -214,8 +218,12 @@ function pintarMenu(productos) {
 }
 
 $('enviar').onclick = () => hacer(async () => {
+  // Lo marcado para todo el pedido se suma a cada item antes de mandarlo.
+  const items = carro.map(i => ({ ...i, ...general.aplicar(i.diet, i.notes) }));
+  if (items.some(i => i.diet.includes('alergia') && !i.notes)) throw new Error('Escribí a qué es la alergia en el detalle de todo el pedido.');
+  general.limpiar();
   // Primero a la cola (queda guardado en el equipo) y despues se intenta mandar: asi nunca se pierde.
-  cola.push({ mesa_id: mesa.id, mesa: mesa.nombre, items: carro });
+  cola.push({ mesa_id: mesa.id, mesa: mesa.nombre, items });
   guardarCola();
   carro = [];
   pintarCola();

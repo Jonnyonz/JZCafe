@@ -29,9 +29,13 @@ def build_ticket(mesa: str, items: Sequence[tuple[int, str, str, Sequence[str]]]
     """items: (cantidad, producto, notas, restricciones)."""
     out = bytearray(_INIT + _BIG + _text(mesa) + b"\n" + _NORMAL)
     out += _text(now.strftime("%d/%m %H:%M")) + b"\n" + b"-" * 32 + b"\n"
+    # Lo que comparte toda la comanda va una vez arriba; en cada renglon, solo lo propio del item.
+    shared = [d for d in DIET_LABELS if len(items) > 1 and all(d in diet for *_, diet in items)]
+    for d in shared:
+        out += _BIG + _text(f"!! TODO: {DIET_LABELS[d]} !!") + b"\n" + _NORMAL
     for quantity, product, notes, diet in items:
         out += _BIG + _text(f"{quantity} x {product}") + b"\n"
-        for d in diet:
+        for d in (d for d in diet if d not in shared):
             out += _text(f"!! {DIET_LABELS[d]} !!") + b"\n"
         out += _NORMAL
         if notes:

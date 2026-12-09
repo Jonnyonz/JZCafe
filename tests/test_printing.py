@@ -48,3 +48,10 @@ def test_kitchen_printer_mal_escrita_no_arranca():
     assert load_settings(base).kitchen_printer == ""
     with pytest.raises(RuntimeError):
         load_settings({**base, "KITCHEN_PRINTER": "192.168.0.50"})
+
+
+def test_restriccion_de_toda_la_comanda_va_una_vez_arriba():
+    ticket = build_ticket(
+        "Mesa 1", [(1, "Tostado", "", ["sin_tacc"]), (1, "Jugo", "", ["sin_tacc", "sin_azucar"])], datetime(2026, 12, 9, 14, 5))
+    assert ticket.count(b"SIN TACC") == 1 and b"!! TODO: SIN TACC !!" in ticket
+    assert b"1 x Jugo\n!! SIN AZUCAR !!" in ticket

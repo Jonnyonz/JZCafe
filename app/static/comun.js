@@ -112,6 +112,25 @@ export function casillasDieta() {
   };
 }
 
+// Bloque "para todo el pedido": lo que se marque ahi se suma a cada item al enviar.
+// Se sigue guardando por item; cocina lo junta en un cartel cuando toda la comanda lo comparte.
+export function dietaGeneral(contenedor) {
+  const casillas = casillasDieta();
+  const detalle = h('input', { maxLength: 120, placeholder: 'Detalle (obligatorio si es alergia)' });
+  detalle.setAttribute('aria-label', 'Detalle de la restricción para todo el pedido');
+  contenedor.replaceChildren(h('p', { className: 'cap' }, 'Restricción para todo el pedido'), casillas.nodo, detalle);
+  return {
+    aplicar(dieta, nota) {
+      const d = detalle.value.trim();
+      return {
+        diet: [...new Set([...dieta, ...casillas.elegidas()])],
+        notes: (d && !nota.includes(d) ? [nota, d].filter(Boolean).join(' · ') : nota).slice(0, 200),
+      };
+    },
+    limpiar() { casillas.limpiar(); detalle.value = ''; },
+  };
+}
+
 export const SECCIONES = [
   ['menu', 'Menú', 'menu'], ['stock', 'Stock', 'stock'], ['mesas', 'Mesas y QR', 'qr'],
   ['usuarios', 'Usuarios', 'usuarios'], ['reportes', 'Reportes', 'reportes'], ['api', 'API', 'api'],

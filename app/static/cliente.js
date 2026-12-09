@@ -1,10 +1,11 @@
 // Pantalla del cliente: /m/<token del QR>. Sin sesion: el token identifica la mesa.
-import { $, h, api, hacer, plata, uuid, casillasDieta } from './comun.js';
+import { $, h, api, hacer, plata, uuid, casillasDieta, dietaGeneral } from './comun.js';
 
 const base = '/public/tables/' + encodeURIComponent(location.pathname.split('/')[2] ?? '');
 const ESTADOS = { pendiente: ['En preparación', 'b-wn'], lista: ['Lista', 'b-ok'], entregada: ['Entregada', 'b-in'] };
 const MAX_CANTIDAD = 20, MAX_ITEMS = 20; // los mismos limites que valida el servidor
 
+const general = dietaGeneral($('general'));
 let categorias = [];
 // id de producto -> { uid, cantidad, precio, nota }. El uid viaja como client_item_id:
 // si el envio se corta y se reintenta, el servidor no duplica el item.
@@ -75,9 +76,13 @@ async function verEstado() {
 }
 
 $('enviar').onclick = () => {
-  const sinDetalle = [...carro.values()].find(c => c.dieta.elegidas().includes('alergia') && !c.nota.value.trim());
+  const items = [...carro].map(([id, c]) => ({
+    client_item_id: c.uid, product_id: id, quantity: c.cantidad, nombre: c.nombre,
+    ...general.aplicar(c.dieta.elegidas(), c.nota.value.trim()),
+  }));
+  const sinDetalle = items.find(i => i.diet.includes('alergia') && !i.notes);
   if (sinDetalle) {
-    $('error').textContent = `Escribí a qué es la alergia en la aclaración de ${sinDetalle.nombre}.`;
+    $('error').textContent = `Escribí a qué es la alergia: en el detalle de todo el pedido o en la aclaración de ${sinDetalle.nombre}.`;
     scrollTo(0, 0);
     return;
   }
@@ -86,14 +91,11 @@ $('enviar').onclick = () => {
   $('enviar').disabled = true;
   hacer(async () => {
     try {
-      await api(base + '/orders', 'POST', {
-        items: [...carro].map(([id, c]) => ({
-          client_item_id: c.uid, product_id: id, quantity: c.cantidad, notes: c.nota.value.trim(), diet: c.dieta.elegidas(),
-        })),
-      });
+      await api(base + '/orders', 'POST', { items: items.map(({ nombre, ...i }) => i) });
     } finally {
       $('enviar').disabled = false;
     }
+    general.limpiar();
     pintarMenu(); // vacia el carro; si fallo, no se llega aca y el carro queda para reintentar
     await verEstado();
     scrollTo(0, 0);
@@ -104,6 +106,7 @@ try {
   const menu = await api(base + '/menu');
   $('mesa').textContent = menu.mesa;
   categorias = menu.categorias;
+  $('general').hidden = false;
   pintarMenu();
   await verEstado();
   // Sin websockets: el estado del pedido se vuelve a pedir cada 10 s.
