@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Administración · JZCafe</title>
+<link rel="stylesheet" href="/jz/suite.css">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<header class="barra">
+  <a class="volver" href="/">Volver</a>
+  <strong>Administración</strong>
+  <span class="hueco"></span>
+  <span id="quien" class="muted"></span>
+  <button class="btn btn-sm" id="salir">Salir</button>
+</header>
+
+<section id="qr" class="tarjeta qr" hidden>
+  <h1 id="qr-nombre"></h1>
+  <div id="qr-dibujo"></div>
+  <p id="qr-url" class="mono qr-url"></p>
+  <p class="muted no-imprime">Este QR se muestra una sola vez. Imprimilo ahora; si se pierde, generá uno nuevo.</p>
+  <div class="acciones no-imprime">
+    <button class="btn btn-p" id="qr-imprimir">Imprimir</button>
+    <button class="btn" id="qr-cerrar">Cerrar</button>
+  </div>
+</section>
+
+<main>
+  <nav id="tabs" class="acciones">
+    <button class="btn" data-tab="menu">Menú</button>
+    <button class="btn" data-tab="stock">Stock</button>
+    <button class="btn" data-tab="mesas">Mesas</button>
+    <button class="btn" data-tab="usuarios">Usuarios</button>
+    <button class="btn" data-tab="reportes">Reportes</button>
+  </nav>
+  <p id="error" class="error" role="alert"></p>
+
+  <section id="t-menu" hidden>
+    <div id="productos" class="tarjeta"></div>
+    <h2>Nuevo producto</h2>
+    <form id="f-producto" class="tarjeta">
+      <label>Categoría <select name="category_id" id="p-categoria" required></select></label>
+      <label>Nombre <input name="name" required maxlength="120"></label>
+      <label>Descripción <input name="description" maxlength="500"></label>
+      <label>Precio ($) <input name="precio" type="number" min="0" step="0.01" required></label>
+      <button class="btn btn-p">Agregar producto</button>
+    </form>
+    <h2>Nueva categoría</h2>
+    <form id="f-categoria" class="tarjeta">
+      <label>Nombre <input name="name" required maxlength="60"></label>
+      <label>Orden en el menú <input name="position" type="number" min="0" max="999" value="0" required></label>
+      <button class="btn btn-p">Agregar categoría</button>
+    </form>
+  </section>
+
+  <section id="t-stock" hidden>
+    <div id="insumos"></div>
+    <h2>Nuevo insumo</h2>
+    <form id="f-insumo" class="tarjeta">
+      <label>Nombre <input name="name" required maxlength="120"></label>
+      <label>Unidad
+        <select name="unit">
+          <option value="g">Gramos</option>
+          <option value="ml">Mililitros</option>
+          <option value="unidad">Unidades</option>
+        </select>
+      </label>
+      <button class="btn btn-p">Agregar insumo</button>
+    </form>
+  </section>
+
+  <section id="t-mesas" hidden>
+    <div id="mesas" class="tarjeta"></div>
+    <h2>Nueva mesa</h2>
+    <form id="f-mesa" class="tarjeta">
+      <label>Nombre <input name="name" required maxlength="40" placeholder="Mesa 7"></label>
+      <button class="btn btn-p">Agregar mesa y ver su QR</button>
+    </form>
+  </section>
+
+  <section id="t-usuarios" hidden>
+    <div id="usuarios" class="tarjeta"></div>
+    <h2>Nuevo usuario</h2>
+    <form id="f-usuario" class="tarjeta">
+      <label>Usuario <input name="username" required minlength="3" maxlength="40" pattern="[A-Za-z0-9_.\-]+" autocomplete="off"></label>
+      <label>Clave (mínimo 12 caracteres) <input name="password" type="password" required minlength="12" maxlength="200" autocomplete="new-password"></label>
+      <label>Rol
+        <select name="role">
+          <option value="camarero">Camarero</option>
+          <option value="cocina">Cocina</option>
+          <option value="admin">Administrador</option>
+        </select>
+      </label>
+      <button class="btn btn-p">Agregar usuario</button>
+    </form>
+  </section>
+
+  <section id="t-reportes" hidden>
+    <h2>Más vendidos (30 días)</h2>
+    <div id="r-vendidos" class="tarjeta"></div>
+    <h2>Lotes que vencen en 7 días</h2>
+    <div id="r-vencen" class="tarjeta"></div>
+  </section>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog" id="f-dlg">
+    <h1 id="dlg-titulo"></h1>
+    <div id="dlg-campos"></div>
+    <div class="acciones">
+      <button class="btn btn-p" value="ok">Guardar</button>
+      <button class="btn" value="" formnovalidate>Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module" src="/admin.js"></script>
+</body>
+</html>

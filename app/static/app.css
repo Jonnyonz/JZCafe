@@ -38,6 +38,22 @@ input, select { display: block; width: 100%; margin-top: 4px; padding: 10px; fon
 .fila > input { flex-basis: 100%; margin-top: 0; }
 .fila .cantidad { text-align: center; }
 
+.foto { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; }
+
+/* Administracion */
+.mini { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; background: var(--ne); flex: none; }
+label.btn { display: inline-flex; margin: 0; color: var(--tp); }
+input[type="checkbox"] { display: inline-block; width: auto; margin: 0 0 0 8px; vertical-align: middle; }
+form.tarjeta { max-width: 420px; }
+.qr { max-width: 420px; margin: 16px auto; text-align: center; }
+.qr svg { max-width: 100%; height: auto; }
+.qr-url { font-size: 11px; word-break: break-all; }
+.qr .acciones { justify-content: center; }
+@media print {
+  .barra, main, dialog, .no-imprime { display: none !important; }
+  .qr { border: 0; }
+}
+
 .comanda { margin-bottom: 12px; }
 .comanda h2 { margin-top: 0; color: var(--tp); font-size: 18px; }
 .cantidad { font-family: var(--m); font-weight: 700; min-width: 34px; }

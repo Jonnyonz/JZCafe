@@ -17,7 +17,9 @@ let csrf = '';
 export async function api(ruta, metodo = 'GET', cuerpo) {
   const opciones = { method: metodo, headers: {} };
   if (metodo !== 'GET') opciones.headers['X-CSRF-Token'] = csrf;
-  if (cuerpo !== undefined) {
+  if (cuerpo instanceof Blob) {
+    opciones.body = cuerpo; // archivo tal cual (foto de producto)
+  } else if (cuerpo !== undefined) {
     opciones.headers['Content-Type'] = 'application/json';
     opciones.body = JSON.stringify(cuerpo);
   }
@@ -45,6 +47,7 @@ export async function sesion() {
 export const PANTALLAS = [
   { href: '/camarero.html', nombre: 'Mesas', roles: ['camarero', 'admin'] },
   { href: '/cocina.html', nombre: 'Cocina', roles: ['cocina', 'admin'] },
+  { href: '/admin.html', nombre: 'Administración', roles: ['admin'] },
 ];
 
 // Arranque de una pantalla interna: exige uno de los roles, arma Salir, Volver y Esc.

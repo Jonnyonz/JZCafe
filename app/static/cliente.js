@@ -48,6 +48,7 @@ function producto(p) {
     return b;
   };
   return h('div', { className: 'fila' },
+    p.foto ? h('img', { className: 'foto', src: p.foto, alt: '', loading: 'lazy' }) : '',
     h('span', { className: 'nombre' },
       h('strong', {}, p.nombre),
       p.descripcion ? h('span', { className: 'muted desc' }, p.descripcion) : '',
