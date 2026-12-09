@@ -1,0 +1,332 @@
+"""Panel de administracion: menu, recetas, stock con vencimientos, mesas, usuarios y reportes."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Literal
+
+import asyncpg
+from fastapi import APIRouter, Depends, HTTPException, Request
+from jztech_core import hash_password
+from pydantic import BaseModel, Field
+
+from app.auth import require_role
+from app.domain import local_today, suggested_discount
+from app.security import hash_table_token, new_table_token
+
+router = APIRouter(prefix="/api/admin", tags=["admin"])
+ADMIN = require_role("admin")
+
+
+class CategoryIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    position: int = Field(default=0, ge=0, le=999)
+
+
+class ProductIn(BaseModel):
+    category_id: int = Field(ge=1)
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=500)
+    price_cents: int = Field(ge=0, le=100_000_000)
+
+
+class ProductPatch(BaseModel):
+    category_id: int | None = Field(default=None, ge=1)
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    price_cents: int | None = Field(default=None, ge=0, le=100_000_000)
+    active: bool | None = None
+
+
+class RecipeLine(BaseModel):
+    ingredient_id: int = Field(ge=1)
+    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
+
+
+class RecipeIn(BaseModel):
+    items: list[RecipeLine] = Field(max_length=50)
+
+
+class IngredientIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    unit: Literal["g", "ml", "unidad"]
+
+
+class LotIn(BaseModel):
+    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
+    expires_on: date | None = None
+
+
+class WasteIn(BaseModel):
+    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
+
+
+class TableIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+
+
+class UserIn(BaseModel):
+    username: str = Field(min_length=3, max_length=40, pattern=r"^[A-Za-z0-9_.-]+$")
+    password: str = Field(min_length=12, max_length=200)
+    role: Literal["admin", "camarero", "cocina"]
+
+
+@router.get("/products")
+async def list_products(request: Request, user: dict = Depends(ADMIN)) -> list[dict]:
+    rows = await request.app.state.pool.fetch(
+        """
+        SELECT p.id, p.name, p.description, p.price_cents, p.active, p.category_id, c.name AS categoria
+        FROM products p JOIN categories c ON c.id = p.category_id
+        ORDER BY c.position, c.name, p.name
+        """
+    )
+    return [dict(r) for r in rows]
+
+
+@router.post("/categories", status_code=201)
+async def create_category(body: CategoryIn, request: Request, user: dict = Depends(ADMIN)) -> dict:
+    try:
+        row = await request.app.state.pool.fetchrow(
+            "INSERT INTO categories (name, position) VALUES ($1, $2) RETURNING id",
+            body.name,
+            body.position,
+        )
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(status_code=409, detail="La categoria ya existe.")
+    return {"id": row["id"]}
+
+
+@router.post("/products", status_code=201)
+async def create_product(body: ProductIn, request: Request, user: dict = Depends(ADMIN)) -> dict:
+    try:
+        row = await request.app.state.pool.fetchrow(
+            """
+            INSERT INTO products (category_id, name, description, price_cents)
+            VALUES ($1, $2, $3, $4) RETURNING id
+            """,
+            body.category_id,
+            body.name,
+            body.description,
+            body.price_cents,
+        )
+    except asyncpg.ForeignKeyViolationError:
+        raise HTTPException(status_code=400, detail="La categoria no existe.")
+    return {"id": row["id"]}
+
+
+@router.patch("/products/{product_id}")
+async def update_product(product_id: int, body: ProductPatch, request: Request, user: dict = Depends(ADMIN)) -> dict:
+    """Cambiar el precio no afecta los pedidos ya tomados: cada item guarda su precio."""
+    row = await request.app.state.pool.fetchrow(
+        """
+        UPDATE products SET
+            category_id = COALESCE($2, category_id),
+            name        = COALESCE($3, name),
+            description = COALESCE($4, description),
+            price_cents = COALESCE($5, price_cents),
+            active      = COALESCE($6, active)
+        WHERE id = $1
+        RETURNING id
+        """,
+        product_id,
+        body.category_id,
+        body.name,
+        body.description,
+        body.price_cents,
+        body.active,
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Producto no encontrado.")
+    return {"ok": True}
+
+
+@router.put("/products/{product_id}/recipe")
+async def set_recipe(product_id: int, body: RecipeIn, request: Request, user: dict = Depends(ADMIN)) -> dict:
+    pool = request.app.state.pool
+    if not await pool.fetchval("SELECT 1 FROM products WHERE id = $1", product_id):
+        raise HTTPException(status_code=404, detail="Producto no encontrado.")
+    ingredient_ids = [line.ingredient_id for line in body.items]
+    if len(set(ingredient_ids)) != len(ingredient_ids):
+        raise HTTPException(status_code=400, detail="Un insumo aparece dos veces en la receta.")
+    try:
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute("DELETE FROM recipe_items WHERE product_id = $1", product_id)
+                for line in body.items:
+                    await conn.execute(
+                        "INSERT INTO recipe_items (product_id, ingredient_id, quantity) VALUES ($1, $2, $3)",
+                        product_id,
+                        line.ingredient_id,
+                        line.quantity,
+                    )
+    except asyncpg.ForeignKeyViolationError:
+        raise HTTPException(status_code=400, detail="Algun insumo no existe.")
+    return {"ok": True, "lineas": len(body.items)}
+
+
+@router.post("/ingredients", status_code=201)
+async def create_ingredient(body: IngredientIn, request: Request, user: dict = Depends(ADMIN)) -> dict:
+    try:
+        row = await request.app.state.pool.fetchrow(
+            "INSERT INTO ingredients (name, unit) VALUES ($1, $2) RETURNING id",
+            body.name,
+            body.unit,
+        )
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(status_code=409, detail="El insumo ya existe.")
+    return {"id": row["id"]}
+
+
+@router.post("/ingredients/{ingredient_id}/lots", status_code=201)
+async def receive_lot(ingredient_id: int, body: LotIn, request: Request, user: dict = Depends(ADMIN)) -> dict:
+    """Ingreso de mercaderia: un lote con su vencimiento."""
+    pool = request.app.state.pool
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            if not await conn.fetchval("SELECT 1 FROM ingredients WHERE id = $1", ingredient_id):
+                raise HTTPException(status_code=404, detail="Insumo no encontrado.")
+            lot = await conn.fetchrow(
+                """
+                INSERT INTO stock_lots (ingredient_id, quantity, expires_on)
+                VALUES ($1, $2, $3) RETURNING id
+                """,
+                ingredient_id,
+                body.quantity,
+                body.expires_on,
+            )
+            await conn.execute(
+                """
+                INSERT INTO stock_movements (ingredient_id, lot_id, delta, reason, user_id)
+                VALUES ($1, $2, $3, 'ingreso', $4)
+                """,
+                ingredient_id,
+                lot["id"],
+                body.quantity,
+                user["id"],
+            )
+    return {"lote": lot["id"]}
+
+
+@router.post("/lots/{lot_id}/waste")
+async def waste(lot_id: int, body: WasteIn, request: Request, user: dict = Depends(ADMIN)) -> dict:
+    """Merma: se saca del lote lo que se tiro o vencio."""
+    pool = request.app.state.pool
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            lot = await conn.fetchrow(
+                "SELECT ingredient_id, quantity FROM stock_lots WHERE id = $1 FOR UPDATE",
+                lot_id,
+            )
+            if lot is None:
+                raise HTTPException(status_code=404, detail="Lote no encontrado.")
+            if body.quantity > lot["quantity"]:
+                raise HTTPException(status_code=400, detail="La merma supera lo que queda en el lote.")
+            await conn.execute(
+                "UPDATE stock_lots SET quantity = quantity - $1 WHERE id = $2",
+                body.quantity,
+                lot_id,
+            )
+            await conn.execute(
+                """
+                INSERT INTO stock_movements (ingredient_id, lot_id, delta, reason, user_id)
+                VALUES ($1, $2, $3, 'merma', $4)
+                """,
+                lot["ingredient_id"],
+                lot_id,
+                -body.quantity,
+                user["id"],
+            )
+    return {"ok": True}
+
+
+@router.post("/tables", status_code=201)
+async def create_table(body: TableIn, request: Request, user: dict = Depends(ADMIN)) -> dict:
+    """Devuelve el token del QR una sola vez. Despues solo queda su hash."""
+    token = new_table_token()
+    try:
+        row = await request.app.state.pool.fetchrow(
+            "INSERT INTO tables (name, token_hash) VALUES ($1, $2) RETURNING id",
+            body.name,
+            hash_table_token(token),
+        )
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(status_code=409, detail="Ya existe una mesa con ese nombre.")
+    return {"id": row["id"], "nombre": body.name, "token_qr": token}
+
+
+@router.post("/tables/{table_id}/rotate-token")
+async def rotate_table_token(table_id: int, request: Request, user: dict = Depends(ADMIN)) -> dict:
+    """Invalida el QR anterior de la mesa (por ejemplo, si una foto se filtro)."""
+    token = new_table_token()
+    row = await request.app.state.pool.fetchrow(
+        "UPDATE tables SET token_hash = $2 WHERE id = $1 RETURNING id",
+        table_id,
+        hash_table_token(token),
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Mesa no encontrada.")
+    return {"id": table_id, "token_qr": token}
+
+
+@router.post("/users", status_code=201)
+async def create_user(body: UserIn, request: Request, user: dict = Depends(ADMIN)) -> dict:
+    try:
+        row = await request.app.state.pool.fetchrow(
+            "INSERT INTO users (username, password_hash, role) VALUES ($1, $2, $3) RETURNING id",
+            body.username,
+            hash_password(body.password),
+            body.role,
+        )
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(status_code=409, detail="El usuario ya existe.")
+    return {"id": row["id"]}
+
+
+@router.get("/reports/top-products")
+async def top_products(request: Request, days: int = 30, user: dict = Depends(ADMIN)) -> list[dict]:
+    if not 1 <= days <= 365:
+        raise HTTPException(status_code=400, detail="days debe estar entre 1 y 365.")
+    rows = await request.app.state.pool.fetch(
+        """
+        SELECT p.name, SUM(oi.quantity)::int AS unidades,
+               SUM(oi.quantity * oi.unit_price_cents)::int AS ingresos_centavos
+        FROM order_items oi JOIN products p ON p.id = oi.product_id
+        WHERE oi.status IN ('pendiente', 'lista', 'entregada')
+          AND oi.created_at >= now() - make_interval(days => $1)
+        GROUP BY p.id, p.name
+        ORDER BY unidades DESC, p.name
+        LIMIT 20
+        """,
+        days,
+    )
+    return [dict(r) for r in rows]
+
+
+@router.get("/reports/expiring")
+async def expiring(request: Request, days: int = 7, user: dict = Depends(ADMIN)) -> list[dict]:
+    """Lotes que vencen en los proximos dias, con el descuento sugerido para moverlos."""
+    if not 0 <= days <= 60:
+        raise HTTPException(status_code=400, detail="days debe estar entre 0 y 60.")
+    today = local_today()
+    rows = await request.app.state.pool.fetch(
+        """
+        SELECT sl.id AS lote, i.name AS insumo, sl.quantity, sl.expires_on
+        FROM stock_lots sl JOIN ingredients i ON i.id = sl.ingredient_id
+        WHERE sl.quantity > 0
+          AND sl.expires_on IS NOT NULL
+          AND sl.expires_on <= $1
+        ORDER BY sl.expires_on, i.name
+        """,
+        today + timedelta(days=days),
+    )
+    return [
+        {
+            "lote": r["lote"],
+            "insumo": r["insumo"],
+            "cantidad": float(r["quantity"]),
+            "vence": r["expires_on"].isoformat(),
+            "descuento_sugerido_pct": suggested_discount(r["expires_on"], today),
+        }
+        for r in rows
+    ]

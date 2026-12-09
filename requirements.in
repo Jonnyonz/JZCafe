@@ -1,0 +1,9 @@
+# Dependencias de runtime de JZCafe.
+# Versiones alineadas con el resto de la JZTech Suite (ver jztech-core, seccion Compatibilidad).
+# En produccion, jztech-core se instala desde el wheel del release con hash (ver README).
+fastapi==0.143.1
+starlette==1.8.0
+asyncpg==0.32.0
+uvicorn==0.56.0
+# jztech-core NO va aca por nombre: se instala desde el wheel del release, con hash (ver README).
+# Desarrollo local: pip install -e ../jztech-core

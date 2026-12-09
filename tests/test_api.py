@@ -1,0 +1,300 @@
+"""Pruebas de punta a punta contra PostgreSQL real.
+
+Requieren TEST_DATABASE_URL apuntando a una base cuyo nombre contenga 'test'
+(el fixture borra el esquema public antes de cada prueba).
+"""
+
+import asyncio
+import os
+import uuid
+from datetime import timedelta
+
+import asyncpg
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.domain import local_today
+from app.main import create_app
+from app.security import RateLimiter
+
+DB = os.environ.get("TEST_DATABASE_URL", "")
+pytestmark = pytest.mark.skipif(not DB, reason="Requiere TEST_DATABASE_URL")
+
+SETUP_TOKEN = "token-de-configuracion-de-prueba-0123456789"
+PASSWORD = "clave-de-prueba-muy-larga-2026"
+
+
+async def _reset_schema():
+    assert "test" in DB, "Por seguridad, TEST_DATABASE_URL debe apuntar a una base de prueba"
+    conn = await asyncpg.connect(DB)
+    try:
+        await conn.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+    finally:
+        await conn.close()
+
+
+@pytest.fixture
+def app():
+    asyncio.run(_reset_schema())
+    application = create_app(
+        Settings(database_url=DB, secret_key="k" * 40, setup_token=SETUP_TOKEN, cookie_secure=False)
+    )
+    application.state.login_limiter = RateLimiter(limit=1000, window_seconds=900)
+    application.state.order_limiter = RateLimiter(limit=1000, window_seconds=60)
+    return application
+
+
+@pytest.fixture
+def admin(app):
+    with TestClient(app) as client:
+        r = client.post(
+            "/api/setup",
+            json={"setup_token": SETUP_TOKEN, "username": "admin", "password": PASSWORD},
+        )
+        assert r.status_code == 201, r.text
+        login(client, "admin")
+        yield client
+
+
+def login(client, username):
+    r = client.post("/api/auth/login", json={"username": username, "password": PASSWORD})
+    assert r.status_code == 200, r.text
+    return client
+
+
+def csrf(client):
+    return client.get("/api/auth/me").json()["csrf_token"]
+
+
+def unsafe(client, method, path, **kwargs):
+    headers = dict(kwargs.pop("headers", {}))
+    headers["X-CSRF-Token"] = csrf(client)
+    return client.request(method, path, headers=headers, **kwargs)
+
+
+def new_user(admin, username, role):
+    r = unsafe(admin, "POST", "/api/admin/users", json={"username": username, "password": PASSWORD, "role": role})
+    assert r.status_code == 201, r.text
+
+
+def as_user(client, username):
+    """Cambia la sesion del mismo cliente (el pool de la app vive en un solo event loop)."""
+    client.cookies.clear()
+    return login(client, username)
+
+
+def lot_qty(lot_id):
+    """Cantidad actual de un lote, leida directo de la base (no depende de la sesion del cliente)."""
+
+    async def _read():
+        conn = await asyncpg.connect(DB)
+        try:
+            return float(await conn.fetchval("SELECT quantity FROM stock_lots WHERE id = $1", lot_id))
+        finally:
+            await conn.close()
+
+    return asyncio.run(_read())
+
+
+def anonymous(client):
+    client.cookies.clear()
+    return client
+
+
+def test_setup_only_once_and_only_with_token(app):
+    with TestClient(app) as client:
+        bad = client.post(
+            "/api/setup",
+            json={"setup_token": "equivocado-xxxxxxxxxxxxxxxxxxxx", "username": "admin", "password": PASSWORD},
+        )
+        assert bad.status_code == 403
+        ok = client.post(
+            "/api/setup",
+            json={"setup_token": SETUP_TOKEN, "username": "admin", "password": PASSWORD},
+        )
+        assert ok.status_code == 201
+        again = client.post(
+            "/api/setup",
+            json={"setup_token": SETUP_TOKEN, "username": "otro", "password": PASSWORD},
+        )
+        assert again.status_code == 409
+
+
+def test_protected_routes_need_session_and_csrf(admin):
+    assert anonymous(admin).get("/api/staff/tables").status_code == 401
+    as_user(admin, "admin")
+
+    no_csrf = admin.post("/api/admin/categories", json={"name": "Bebidas"})
+    assert no_csrf.status_code == 403
+
+    ok = unsafe(admin, "POST", "/api/admin/categories", json={"name": "Bebidas"})
+    assert ok.status_code == 201
+
+
+def test_role_boundaries(admin):
+    new_user(admin, "cocina1", "cocina")
+    new_user(admin, "mozo1", "camarero")
+
+    as_user(admin, "cocina1")
+    assert admin.get("/api/staff/tables").status_code == 403
+    assert admin.get("/api/kitchen/items").status_code == 200
+
+    as_user(admin, "mozo1")
+    assert admin.get("/api/kitchen/items").status_code == 403
+    assert admin.get("/api/admin/products").status_code == 403
+    assert admin.get("/api/staff/tables").status_code == 200
+
+
+def test_full_cafe_flow_with_fefo_stock(admin):
+    # Menu y stock.
+    cat = unsafe(admin, "POST", "/api/admin/categories", json={"name": "Cafes", "position": 1}).json()["id"]
+    prod = unsafe(
+        admin,
+        "POST",
+        "/api/admin/products",
+        json={"category_id": cat, "name": "Cortado", "description": "Cafe con leche", "price_cents": 150000},
+    ).json()["id"]
+    cafe = unsafe(admin, "POST", "/api/admin/ingredients", json={"name": "Cafe", "unit": "g"}).json()["id"]
+    leche = unsafe(admin, "POST", "/api/admin/ingredients", json={"name": "Leche", "unit": "ml"}).json()["id"]
+    recipe = unsafe(
+        admin,
+        "PUT",
+        f"/api/admin/products/{prod}/recipe",
+        json={"items": [{"ingredient_id": cafe, "quantity": 18}, {"ingredient_id": leche, "quantity": 120}]},
+    )
+    assert recipe.status_code == 200, recipe.text
+
+    soon = (local_today() + timedelta(days=3)).isoformat()
+    later = (local_today() + timedelta(days=90)).isoformat()
+    lot_soon = unsafe(
+        admin, "POST", f"/api/admin/ingredients/{cafe}/lots", json={"quantity": 500, "expires_on": soon}
+    ).json()["lote"]
+    lot_later = unsafe(
+        admin, "POST", f"/api/admin/ingredients/{cafe}/lots", json={"quantity": 1000, "expires_on": later}
+    ).json()["lote"]
+    lot_milk = unsafe(admin, "POST", f"/api/admin/ingredients/{leche}/lots", json={"quantity": 200}).json()["lote"]
+
+    # Mesa y QR (el token se muestra una sola vez).
+    table = unsafe(admin, "POST", "/api/admin/tables", json={"name": "Mesa 1"}).json()
+    token = table["token_qr"]
+    table_id = table["id"]
+
+    menu = admin.get(f"/api/public/tables/{token}/menu")
+    assert menu.status_code == 200
+    names = [p["nombre"] for c in menu.json()["categorias"] for p in c["productos"]]
+    assert names == ["Cortado"]
+    assert "precio_centavos" in menu.json()["categorias"][0]["productos"][0]
+
+    # Pedido del cliente desde el QR.
+    customer = admin  # las rutas publicas ignoran la cookie de sesion
+    item_id = str(uuid.uuid4())
+    payload = {"items": [{"client_item_id": item_id, "product_id": prod, "quantity": 2}]}
+    r = customer.post(f"/api/public/tables/{token}/orders", json=payload)
+    assert r.status_code == 201, r.text
+    assert r.json()["items_nuevos"] == 1
+
+    # FEFO: 36 g salen del lote que vence primero; 240 ml pasan del stock cargado (faltante registrado).
+    expiring = unsafe(admin, "GET", "/api/admin/reports/expiring?days=7").json()
+    lot_row = next(x for x in expiring if x["lote"] == lot_soon)
+    assert lot_row["cantidad"] == 464
+    assert lot_row["descuento_sugerido_pct"] == 25
+    assert all(x["lote"] != lot_later for x in expiring)
+    assert lot_qty(lot_milk) == 0  # 240 ml pedidos con 200 cargados: el faltante queda registrado, la venta no se frena
+
+    # Reenviar el mismo pedido no descuenta dos veces.
+    again = customer.post(f"/api/public/tables/{token}/orders", json=payload)
+    assert again.status_code == 201
+    assert again.json()["items_nuevos"] == 0
+    assert lot_qty(lot_soon) == 464
+
+    # Precio y total siempre del servidor: un precio falso del cliente no tiene efecto.
+    forged = customer.post(
+        f"/api/public/tables/{token}/orders",
+        json={"items": [{"client_item_id": str(uuid.uuid4()), "product_id": prod, "quantity": 1, "precio": 1}]},
+    )
+    assert forged.status_code == 201
+    assert lot_qty(lot_soon) == 446  # 464 - 18
+
+    # Cocina ve las comandas; marcarlas lista exige sesion y CSRF.
+    new_user(admin, "cocina1", "cocina")
+    new_user(admin, "mozo1", "camarero")
+    as_user(admin, "cocina1")
+
+    pending = admin.get("/api/kitchen/items").json()
+    assert len(pending) == 2
+    first = pending[0]["id"]
+    assert anonymous(admin).post(f"/api/kitchen/items/{first}/ready").status_code == 401
+    as_user(admin, "cocina1")
+    assert admin.post(f"/api/kitchen/items/{first}/ready").status_code == 403
+    assert unsafe(admin, "POST", f"/api/kitchen/items/{first}/ready").status_code == 200
+
+    # El camarero abre la mesa: queda la misma cuenta que abrio el cliente.
+    as_user(admin, "mozo1")
+    waiter = admin
+    tables = waiter.get("/api/staff/tables").json()
+    assert next(t for t in tables if t["id"] == table_id)["pedido"] is not None
+    order_id = unsafe(waiter, "POST", f"/api/staff/tables/{table_id}/open").json()["pedido"]
+    assert order_id == next(t for t in tables if t["id"] == table_id)["pedido"]
+
+    # Borrador del camarero: no descuenta stock hasta enviarlo.
+    draft = unsafe(waiter, "POST", f"/api/staff/orders/{order_id}/items", json={"product_id": prod, "quantity": 1})
+    assert draft.status_code == 201
+    assert lot_qty(lot_soon) == 446
+    close_now = unsafe(waiter, "POST", f"/api/staff/orders/{order_id}/close", json={"payment_method": "efectivo"})
+    assert close_now.status_code == 409, "no se puede cerrar con borradores sin enviar"
+
+    draft_id = next(i["id"] for i in waiter.get(f"/api/staff/orders/{order_id}").json()["items"] if i["estado"] == "borrador")
+    sent = unsafe(waiter, "POST", f"/api/staff/orders/{order_id}/send")
+    assert sent.json()["enviados"] == 1
+    assert lot_qty(lot_soon) == 428  # 446 - 18
+
+    # Cancelar el item enviado devuelve el stock.
+    assert unsafe(waiter, "POST", f"/api/staff/items/{draft_id}/cancel").status_code == 200
+    assert lot_qty(lot_soon) == 446
+
+    # Entrega: solo despues de lista.
+    assert unsafe(waiter, "POST", f"/api/staff/items/{first}/delivered").status_code == 200
+    detail = waiter.get(f"/api/staff/orders/{order_id}").json()
+    customer_item = next(i for i in detail["items"] if i["id"] == first)
+    assert customer_item["estado"] == "entregada"
+    second = next(i["id"] for i in detail["items"] if i["estado"] == "pendiente")
+    assert unsafe(waiter, "POST", f"/api/staff/items/{second}/delivered").status_code == 409
+
+    # Cierre: total calculado en el servidor (2 + 1 unidades; el borrador anulado no suma).
+    closed = unsafe(waiter, "POST", f"/api/staff/orders/{order_id}/close", json={"payment_method": "mercadopago"})
+    assert closed.status_code == 200, closed.text
+    assert closed.json()["total_centavos"] == 150000 * 3
+    assert next(t for t in waiter.get("/api/staff/tables").json() if t["id"] == table_id)["pedido"] is None
+
+    # Reportes: solo cuentan los items que llegaron a cocina.
+    as_user(admin, "admin")
+    top = unsafe(admin, "GET", "/api/admin/reports/top-products?days=30").json()
+    assert top[0]["name"] == "Cortado"
+    assert top[0]["unidades"] == 3
+    assert top[0]["ingresos_centavos"] == 450000
+
+
+def test_customer_cannot_use_unknown_product_or_token(admin):
+    cat = unsafe(admin, "POST", "/api/admin/categories", json={"name": "Dulces"}).json()["id"]
+    unsafe(admin, "POST", "/api/admin/products", json={"category_id": cat, "name": "Alfajor", "price_cents": 1000})
+    token = unsafe(admin, "POST", "/api/admin/tables", json={"name": "Mesa 2"}).json()["token_qr"]
+    customer = admin
+
+    bad_product = customer.post(
+        f"/api/public/tables/{token}/orders",
+        json={"items": [{"client_item_id": str(uuid.uuid4()), "product_id": 99999, "quantity": 1}]},
+    )
+    assert bad_product.status_code == 400
+
+    assert customer.get("/api/public/tables/token-inventado-de-largo-suficiente/menu").status_code == 404
+
+
+def test_waste_cannot_exceed_lot(admin):
+    cat = unsafe(admin, "POST", "/api/admin/categories", json={"name": "Panaderia"}).json()["id"]
+    unsafe(admin, "POST", "/api/admin/products", json={"category_id": cat, "name": "Medialuna", "price_cents": 500})
+    ing = unsafe(admin, "POST", "/api/admin/ingredients", json={"name": "Harina", "unit": "g"}).json()["id"]
+    lot = unsafe(admin, "POST", f"/api/admin/ingredients/{ing}/lots", json={"quantity": 100}).json()["lote"]
+
+    assert unsafe(admin, "POST", f"/api/admin/lots/{lot}/waste", json={"quantity": 30}).status_code == 200
+    assert unsafe(admin, "POST", f"/api/admin/lots/{lot}/waste", json={"quantity": 500}).status_code == 400

@@ -1,0 +1,45 @@
+"""Configuracion desde variables de entorno. Falla al arrancar si falta algo critico."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from ipaddress import IPv4Network, IPv6Network
+from typing import Mapping, Union
+
+from jztech_core import parse_networks
+
+_Network = Union[IPv4Network, IPv6Network]
+
+
+@dataclass(frozen=True)
+class Settings:
+    database_url: str
+    secret_key: str
+    setup_token: str = ""
+    trusted_proxies: list[_Network] = field(default_factory=list)
+    cookie_secure: bool = True
+
+
+def _as_bool(value: str) -> bool:
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def load_settings(env: Mapping[str, str] | None = None) -> Settings:
+    env = os.environ if env is None else env
+
+    database_url = env.get("DATABASE_URL", "").strip()
+    if not database_url:
+        raise RuntimeError("Falta DATABASE_URL.")
+
+    secret_key = env.get("SECRET_KEY", "").strip()
+    if len(secret_key) < 32:
+        raise RuntimeError("SECRET_KEY debe tener al menos 32 caracteres.")
+
+    return Settings(
+        database_url=database_url,
+        secret_key=secret_key,
+        setup_token=env.get("SETUP_TOKEN", "").strip(),
+        trusted_proxies=parse_networks(env.get("TRUSTED_PROXIES", "127.0.0.1/32,::1/128")),
+        cookie_secure=_as_bool(env.get("COOKIE_SECURE", "1")),
+    )

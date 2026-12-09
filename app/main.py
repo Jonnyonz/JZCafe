@@ -1,0 +1,73 @@
+"""Aplicacion JZCafe (FastAPI). Arranque: uvicorn app.main:create_app --factory"""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from jztech_core import (
+    SecurityHeadersMiddleware,
+    configure_logging,
+    install_generic_error_handler,
+    montar_ui,
+)
+
+from app.config import Settings, load_settings
+from app.db import create_pool, migrate
+from app.routers import admin, auth_routes, kitchen, public, staff
+from app.security import RateLimiter
+
+# Rutas sin sesion. Cualquier otra debe depender de current_user (lo verifica el test de denegar por defecto).
+PUBLIC_PATHS = [
+    "/api/health",
+    "/api/setup",
+    "/api/auth/login",
+    "/api/public/tables/{token}/menu",
+    "/api/public/tables/{token}/orders",
+    "/api/public/tables/{token}/order",
+    "/jz/suite.css",
+]
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or load_settings()
+    configure_logging()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        pool = await create_pool(settings.database_url)
+        try:
+            await migrate(pool)
+            app.state.pool = pool
+            yield
+        finally:
+            await pool.close()
+
+    app = FastAPI(
+        title="JZCafe",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+    )
+    app.state.settings = settings
+    # Login y configuracion inicial: 5 intentos cada 15 minutos por IP.
+    app.state.login_limiter = RateLimiter(limit=5, window_seconds=15 * 60)
+    # Pedidos desde QR: 30 por minuto por IP.
+    app.state.order_limiter = RateLimiter(limit=30, window_seconds=60)
+
+    app.add_middleware(SecurityHeadersMiddleware, hsts=settings.cookie_secure)
+    install_generic_error_handler(app, "jzcafe")
+    app.state.suite_css_href = montar_ui(app)
+
+    @app.get("/api/health", tags=["sistema"])
+    async def health() -> dict:
+        return {"ok": True}
+
+    app.include_router(auth_routes.router)
+    app.include_router(public.router)
+    app.include_router(staff.router)
+    app.include_router(kitchen.router)
+    app.include_router(admin.router)
+
+    return app
