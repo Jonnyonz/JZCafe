@@ -1,0 +1,71 @@
+# JZCafe con Docker: app + PostgreSQL. Lo arma install.sh, que genera .env.
+# Para manejarlo despues, desde esta carpeta:
+#   docker compose ps | logs -f app | restart app
+#
+# Redes:
+#   bd      interna, sin salida: solo la app llega a PostgreSQL, y PostgreSQL no llega a internet.
+#   salida  la de la app: por ahi llega a la impresora de cocina (KITCHEN_PRINTER).
+# Solo la app publica un puerto (http): el HTTPS lo da Nginx Proxy Manager.
+# Volumenes: "db" (la base) y "fotos" (fotos de productos). install.sh respalda los dos en backups/.
+name: jzcafe
+
+x-logs: &logs
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
+services:
+  db:
+    logging: *logs
+    image: postgres:17-trixie
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+    networks: [bd]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${DB_MEM_LIMIT:-256m}
+
+  app:
+    logging: *logs
+    build: .
+    # install.sh pone JZC_IMAGE en el .env cuando baja la imagen publicada (ghcr.io/jonnyonz/jzcafe:vX.Y.Z).
+    # Sin esa clave se compila aca con el Dockerfile.
+    image: ${JZC_IMAGE:-jzcafe:local}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # La clave la genera install.sh en hexadecimal: no hace falta escaparla en la URL.
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      PHOTOS_DIR: /datos/fotos
+    volumes:
+      - fotos:/datos/fotos
+    ports:
+      - "${APP_BIND:-0.0.0.0}:${APP_PORT:-8070}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [bd, salida]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${APP_MEM_LIMIT:-192m}
+
+volumes:
+  db:
+  fotos:
+
+networks:
+  bd:
+    internal: true
+  salida:

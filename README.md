@@ -15,7 +15,43 @@ Licencia: **GNU AGPLv3**, ver [LICENSE](LICENSE).
 
 ---
 
-## Requisitos
+## Instalación en un servidor
+
+Hay dos instaladores, independientes entre sí (no usar los dos en el mismo puerto). Ninguno levanta un proxy: el HTTPS lo pone el proxy del servidor (Nginx Proxy Manager) apuntando a `http://<servidor>:8070`. Cargar la IP exacta de ese proxy en `TRUSTED_PROXIES`.
+
+**Con Docker** (app + PostgreSQL en contenedores):
+
+```bash
+git clone https://github.com/Jonnyonz/JZCafe.git && cd JZCafe
+sudo ./install.sh
+```
+
+Genera `.env` con claves aleatorias y deja la app en el puerto 8070. Si el código está parado en el tag de su versión baja la imagen publicada (`ghcr.io/jonnyonz/jzcafe:vX.Y.Z`); si no, o con `JZC_BUILD=1`, la compila ahí mismo. Para actualizar se vuelve a correr: trae la versión nueva (`git pull --ff-only`), respalda la base y las fotos en `backups/` y reconstruye. `JZC_NO_UPDATE=1` reconstruye sin traer código. La base vive en el volumen `db` y las fotos en el volumen `fotos`.
+
+**Nativo** (Debian 12/13 o Ubuntu 24.04, sin Docker ni compilador):
+
+```bash
+git clone https://github.com/Jonnyonz/JZCafe.git && cd JZCafe
+sudo ./install-native.sh                      # opcionales: JZCAFE_DOMAIN, JZCAFE_PORT, JZCAFE_PROXY_IP
+```
+
+| Dónde | Qué |
+|---|---|
+| `/opt/jzcafe/releases/<versión>/` | código y su entorno virtual, una carpeta por versión (`current` apunta a la que está en uso) |
+| `/etc/jzcafe/jzcafe.env` | configuración y secretos (`root:jzcafe`, 0640) |
+| `/var/lib/jzcafe/fotos` | fotos de productos (`PHOTOS_DIR`), fuera del código |
+| `/var/backups/jzcafe/` | respaldos de la base y de las fotos que hace el actualizador |
+| servicio `jzcafe` | uvicorn en el puerto 8070, un worker |
+
+Se puede volver a correr: no pisa los secretos ni lo cargado a mano en el `.env`. Para actualizar: `sudo jzcafe-actualizar` (`--buscar` solo avisa si hay versión nueva, `--volver` vuelve a la anterior). Antes de cambiar respalda la base y las fotos, y si la versión nueva no responde vuelve sola a la anterior.
+
+**Primer administrador.** Los dos instaladores generan `SETUP_TOKEN`, lo muestran al terminar junto con el comando `curl` para crear el administrador (`POST /api/setup`), y avisan cómo vaciarlo después. Con el token vacío esa ruta queda deshabilitada.
+
+**Respaldos.** Hay que guardar dos cosas: la base y las fotos. Los instaladores las respaldan juntas en cada actualización; para un respaldo periódico, copiar esas dos cosas fuera del servidor.
+
+**Dependencias.** `requirements.txt` fija todas las versiones con hashes (incluido el *wheel* de `jztech-core` del release) y se instala con `pip install --require-hashes --only-binary=:all:`. Se regenera desde `requirements.in` con el comando que figura en ese archivo.
+
+## Requisitos (desarrollo)
 
 - Python 3.11 a 3.13
 - PostgreSQL 14 o superior
@@ -33,7 +69,7 @@ pip install -r requirements-dev.in     # o: pip-compile requirements-dev.in prim
 cp .env.example .env                   # completar DATABASE_URL y SECRET_KEY
 ```
 
-`requirements-dev.in` incluye las dependencias de runtime; las versiones de FastAPI y Starlette coinciden con las del resto de la Suite (ver `jztech-core`, sección Compatibilidad).
+`requirements-dev.in` incluye las dependencias de runtime (también `jztech-core`, desde el *wheel* del release; la instalación editable de arriba lo reemplaza). Las versiones de FastAPI y Starlette coinciden con las del resto de la Suite (ver `jztech-core`, sección Compatibilidad).
 
 ## Base de datos
 
@@ -56,7 +92,7 @@ Las migraciones (`migrations/`) se aplican solas al arrancar la app, una vez cad
 uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000
 ```
 
-En producción va detrás de un proxy con HTTPS (por ejemplo, Caddy o un túnel de Cloudflare). Configurar `TRUSTED_PROXIES` con la IP del proxy; si no, el límite de intentos se aplicaría a la IP del proxy y no a la del cliente.
+En producción se instala con uno de los instaladores (ver *Instalación en un servidor*) y va detrás de un proxy con HTTPS. Configurar `TRUSTED_PROXIES` con la IP del proxy; si no, el límite de intentos se aplicaría a la IP del proxy y no a la del cliente.
 
 ## Pantallas
 
@@ -115,6 +151,8 @@ app/
   main.py          fábrica de la aplicación
   routers/         rutas: auth, public (QR), staff (mesa), kitchen, admin
 migrations/        esquema SQL versionado
+install.sh         instalador y actualizador con Docker (Dockerfile, compose.yml)
+install-native.sh  instalador nativo; tools/jzcafe-actualizar es su actualizador
 tests/             pruebas de dominio, seguridad y API
 ```
 
@@ -133,12 +171,12 @@ Hecho:
 - Interfaz web para cliente, camarero, cocina y administración.
 - Fotos de productos, comandas a impresora de cocina por red y cola sin conexión del camarero.
 - Ticket de cierre (no es factura).
+- Instaladores con Docker y nativo, con actualizador, e imagen en GitHub Container Registry.
 
 Pendiente:
 
 - Reservas con confirmación por WhatsApp (segunda etapa). Está creado solo el modelo: tabla `reservations`.
 - Facturación electrónica (segunda etapa, con JZBill).
-- Instaladores (Docker y nativo) como el resto de la Suite.
 
 ## Licencia
 

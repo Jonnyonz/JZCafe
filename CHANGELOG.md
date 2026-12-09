@@ -1,5 +1,26 @@
 # Cambios
 
+## 0.2.0 — 2026-12-09
+
+Instaladores, como el resto de la Suite. No cambia el código de la aplicación.
+
+- **Instalador con Docker** (`install.sh`, `Dockerfile`, `compose.yml`): app y PostgreSQL en contenedores, puerto
+  8070, sin proxy propio (el HTTPS lo pone Nginx Proxy Manager). Genera `.env` con claves aleatorias. Al
+  volver a correrlo actualiza: trae la versión nueva, respalda la base y las fotos en `backups/` y reconstruye.
+  Las fotos de productos van a un volumen propio (`fotos`).
+- **Instalador nativo** (`install-native.sh`) para Debian 12/13 y Ubuntu 24.04: servicio systemd `jzcafe`, una
+  carpeta por versión en `/opt/jzcafe/releases`, configuración en `/etc/jzcafe/jzcafe.env` y fotos en
+  `/var/lib/jzcafe/fotos`, fuera del código. Sin compilador.
+- **Actualizador** `jzcafe-actualizar` (instalación nativa): respalda la base y las fotos, cambia de versión y,
+  si la nueva no responde, vuelve sola a la anterior (con la base y las fotos como estaban). `--buscar` y `--volver`.
+- **Primer administrador**: los instaladores generan `SETUP_TOKEN`, lo muestran con el comando para crear el
+  administrador y avisan cómo vaciarlo después.
+- **Dependencias con hashes**: `requirements.txt` fija todo, incluido el *wheel* de `jztech-core` 0.2.0 del
+  release. `jztech-core` pasa a figurar en `requirements.in`.
+- **Imagen Docker** en GitHub Container Registry (`ghcr.io/jonnyonz/jzcafe`), publicada por un flujo de GitHub
+  Actions al subir un tag `vX.Y.Z`. La versión es el primer título de este archivo.
+- `.env.example` suma las variables de la instalación con Docker.
+
 ## 0.1.0 — 2026-12-09
 
 Primera versión completa: núcleo de backend más la interfaz web.
