@@ -10,7 +10,7 @@ from datetime import date, time, timedelta
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from jztech_core.net import real_ip
 from pydantic import BaseModel, Field
 
@@ -169,11 +169,13 @@ async def booking_info(request: Request) -> dict:
 
 
 @router.get("/reservations/slots")
-async def booking_slots(day: date, request: Request) -> list[str]:
+async def booking_slots(day: date, request: Request, personas: int = Query(default=2, ge=1, le=50)) -> list[str]:
+    """Turnos de ese dia donde todavia hay lugar para esa cantidad de personas."""
     o = _booking_open(request)
-    if not 0 <= (day - local_today()).days <= o.reserva_dias_adelante:
+    if not 0 <= (day - local_today()).days <= o.reserva_dias_adelante or personas > o.reserva_max_personas:
         return []
-    return res.slots(o, day)
+    async with request.app.state.pool.acquire() as conn:
+        return await res.free_slots(conn, o, day, personas)
 
 
 @router.post("/reservations", status_code=201)
@@ -186,10 +188,14 @@ async def book(body: BookingIn, request: Request) -> dict:
         raise HTTPException(
             status_code=400, detail=f"Por esta pagina se reserva hasta para {o.reserva_max_personas} personas. Para mas, comunicate con el local."
         )
-    if not 0 <= (body.day - local_today()).days <= o.reserva_dias_adelante or body.at.strftime("%H:%M") not in res.slots(o, body.day):
+    if not 0 <= (body.day - local_today()).days <= o.reserva_dias_adelante:
         raise HTTPException(status_code=400, detail="Ese horario no esta disponible.")
     async with app.state.pool.acquire() as conn:
         async with conn.transaction():
+            # De a una: dos reservas a la vez no pueden pasar las dos el control de cupo.
+            await conn.execute("SELECT pg_advisory_xact_lock(7070)")
+            if body.at.strftime("%H:%M") not in await res.free_slots(conn, o, body.day, body.party_size):
+                raise HTTPException(status_code=409, detail="Ese horario ya no esta disponible. Elegi otro.")
             created, cancel_path = await res.create_reservation(
                 conn, o, res.ReservationIn(**body.model_dump(), table_id=None), confirmed=False
             )

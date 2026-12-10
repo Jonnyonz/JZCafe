@@ -100,7 +100,22 @@
   </section>
 
   <section id="t-reportes" hidden>
-    <h2>Más vendidos (30 días)</h2>
+    <form id="f-ventas" class="tarjeta rango">
+      <label>Desde <input name="desde" type="date" required></label>
+      <label>Hasta <input name="hasta" type="date" required></label>
+      <button class="btn btn-p">Ver ventas</button>
+      <span class="atajos">
+        <button class="btn btn-sm" type="button" data-dias="1">Hoy</button>
+        <button class="btn btn-sm" type="button" data-dias="7">7 días</button>
+        <button class="btn btn-sm" type="button" data-dias="30">30 días</button>
+      </span>
+    </form>
+    <div id="r-total" class="kpis"></div>
+    <h2>Ventas por día</h2>
+    <div id="r-dias" class="tarjeta"></div>
+    <h2>Por medio de pago</h2>
+    <div id="r-medios" class="tarjeta"></div>
+    <h2>Más vendidos</h2>
     <div id="r-vendidos" class="tarjeta"></div>
     <h2 id="r-vencen-titulo">Lotes por vencer</h2>
     <div id="r-vencen" class="tarjeta"></div>
@@ -164,6 +179,7 @@
         <label>Un turno cada (minutos) <input name="reserva_intervalo_min" type="number" min="5" max="240" required></label>
         <label>Máximo de personas por reserva <input name="reserva_max_personas" type="number" min="1" max="50" required></label>
         <label>Hasta cuántos días adelante <input name="reserva_dias_adelante" type="number" min="0" max="365" required></label>
+        <label>Personas a la vez (0 = los asientos de las mesas) <input name="reserva_cupo_personas" type="number" min="0" max="2000" required></label>
       </div>
       <h3>Horarios en que se toman reservas</h3>
       <p class="muted">Un renglón por franja; un día puede tener varias (mediodía y noche). "Hasta" es el último turno que se ofrece.</p>

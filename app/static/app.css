@@ -232,3 +232,13 @@ main section > h2:first-of-type { margin-top: 0; }
 .enlace-largo { word-break: break-all; }
 .fila-config select { flex: 1; min-width: 120px; margin: 0; }
 .config > .tilde { margin: 6px 0 12px; }
+
+/* Refinamientos 0.9.0 */
+.lateral .item .cuenta { margin-left: auto; }
+.nombre-mesa { flex: 1; min-width: 110px; margin: 0; }
+.nombre-mesa input { margin: 0; font-weight: 600; }
+.rango { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 16px; }
+.rango label { margin: 0; }
+.rango .atajos { display: flex; gap: 6px; margin-left: auto; }
+#r-total { margin-bottom: 8px; }
+#pendientes .acciones { margin-top: 8px; }

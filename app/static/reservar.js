@@ -26,8 +26,10 @@ function pintarMia(r) {
 
 async function turnos() {
   const f = $('f-reservar');
-  const horas = f.day.value ? await api('/public/reservations/slots?day=' + f.day.value) : [];
-  f.at.replaceChildren(...horas.map(x => h('option', {}, x)));
+  const personas = Number(f.party_size.value);
+  const horas = f.day.value && personas >= 1 ? await api(`/public/reservations/slots?day=${f.day.value}&personas=${personas}`) : [];
+  const elegida = f.at.value;
+  f.at.replaceChildren(...horas.map(x => h('option', { selected: x === elegida }, x)));
   $('sin-turnos').hidden = horas.length > 0;
   $('reservar').disabled = !horas.length;
 }
@@ -46,7 +48,7 @@ if (token) {
     f.day.min = f.day.value = info.desde;
     f.day.max = info.hasta;
     f.party_size.max = info.max_personas;
-    f.day.onchange = () => hacer(turnos);
+    f.day.onchange = f.party_size.onchange = () => hacer(turnos);
     f.onsubmit = e => {
       e.preventDefault();
       hacer(async () => {
@@ -59,7 +61,7 @@ if (token) {
         $('hecha-enlace').textContent = location.origin + r.cancelar;
         f.hidden = true;
         $('hecha').hidden = false;
-      });
+      }).then(() => { if (!f.hidden) return turnos().catch(() => {}); }); // si lo rechazaron por cupo, se actualizan los horarios
     };
     await turnos();
     f.hidden = false;

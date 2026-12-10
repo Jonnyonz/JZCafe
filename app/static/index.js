@@ -13,6 +13,7 @@ async function indicadores(rol) {
     rol === 'admin' ? pedir('/admin/reports/expiring') : null,
   ]);
   const reservas = rol === 'cocina' ? null : await pedir('/staff/reservations');
+  const sinConfirmar = rol === 'cocina' ? null : await pedir('/staff/reservations/pending');
   const tarjetas = [];
   if (mesas) {
     const abiertas = mesas.filter(m => m.pedido).length;
@@ -28,6 +29,7 @@ async function indicadores(rol) {
     tarjetas.push(kpi('Reservas de hoy', vigentes.length,
       vigentes.length ? `la próxima a las ${vigentes[0].hora}` : 'ninguna por llegar'));
   }
+  if (sinConfirmar?.length) tarjetas.push(kpi('Reservas sin confirmar', sinConfirmar.length, 'confirmalas en Reservas antes de que venzan'));
   if (vencen) tarjetas.push(kpi('Lotes por vencer', vencen.length, `en los próximos ${config.vencimiento_aviso_dias} días`));
   $('kpis').replaceChildren(...tarjetas);
   $('kpis').hidden = !tarjetas.length;

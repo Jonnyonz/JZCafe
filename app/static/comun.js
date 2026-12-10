@@ -174,6 +174,13 @@ export function marco(yo) {
     nav.push(h('p', { className: 'grupo' }, 'Administración'),
       ...SECCIONES.map(([id, nombre, ico]) => enlace('/admin.html#' + id, nombre, ico)));
   }
+  // Reservas sin confirmar: el numero al lado de Reservas, para que no venzan sin que nadie las vea.
+  if (yo.rol !== 'cocina') {
+    api('/staff/reservations/pending').then(p => {
+      const item = nav.find(n => n.getAttribute?.('href') === '/reservas.html');
+      if (p.length && item) item.append(h('span', { className: 'badge b-wn cuenta', title: 'Reservas sin confirmar' }, String(p.length)));
+    }).catch(() => {});
+  }
   const tema = h('button', { className: 'item', type: 'button' });
   const pintarTema = () => {
     const oscuro = document.documentElement.dataset.theme === 'dark';

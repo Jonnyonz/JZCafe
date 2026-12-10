@@ -54,15 +54,21 @@ function fila(r) {
 
 let pintado = '';
 async function refrescar() {
-  const r = await api('/staff/reservations' + (dia ? '?day=' + dia : ''));
+  const [r, pendientes] = await Promise.all([api('/staff/reservations' + (dia ? '?day=' + dia : '')), api('/staff/reservations/pending')]);
   hoy ??= r.dia;
   dia = r.dia;
   $('dia').value = dia;
   if (!f.day.value) f.day.value = dia;
   // Si no cambio nada no se redibuja: redibujar justo durante un toque haria perder el clic.
-  const huella = JSON.stringify(r);
+  const huella = JSON.stringify([r, pendientes]);
   if (huella === pintado) return;
   pintado = huella;
+  // Sin confirmar de otros dias: un toque lleva a ese dia.
+  const otras = pendientes.filter(x => x.dia !== r.dia);
+  $('pendientes').hidden = !otras.length;
+  $('pendientes').replaceChildren(h('strong', {}, otras.length === 1 ? 'Hay 1 reserva sin confirmar en otro día' : `Hay ${otras.length} reservas sin confirmar en otros días`),
+    h('div', { className: 'acciones' }, ...otras.map(x => h('button', { className: 'btn btn-sm', type: 'button', onclick: () => { dia = x.dia; hacer(refrescar); } },
+      `${x.dia.split('-').reverse().slice(0, 2).join('/')} ${x.hora} · ${x.nombre} (${x.personas})`))));
   const vigentes = r.reservas.filter(x => VIGENTES.includes(x.estado));
   $('resumen').textContent = vigentes.length
     ? `${vigentes.length} por llegar · ${vigentes.reduce((s, x) => s + x.personas, 0)} personas` : '';

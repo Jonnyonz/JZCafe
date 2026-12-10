@@ -61,6 +61,8 @@ class Options(BaseModel):
     reserva_intervalo_min: int = Field(default=30, ge=5, le=240)
     reserva_max_personas: int = Field(default=8, ge=1, le=50)
     reserva_dias_adelante: int = Field(default=30, ge=0, le=365)
+    # Personas que la pagina publica acepta a la vez (reservas vigentes dentro del turno). 0 = los asientos de las mesas activas.
+    reserva_cupo_personas: int = Field(default=0, ge=0, le=2000)
     # Direccion (por ejemplo, un webhook de n8n) que recibe un aviso cuando una reserva se crea, confirma o cancela.
     reserva_webhook_url: str = Field(default="", max_length=300, pattern=r"^(https?://\S+)?$")
     # Pedidos: unidades por producto y productos distintos por envio.

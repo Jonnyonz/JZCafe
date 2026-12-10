@@ -75,7 +75,15 @@ function pintarUnion() {
     sel.setAttribute('aria-label', 'Mesa a la que se une');
     nodos.push(sel, h('button', { className: 'btn btn-sm', type: 'button', onclick: () => accion(`/staff/tables/${mesa.id}/merge`, { into: Number(sel.value) }) }, 'Unir a esa mesa'));
   }
-  $('union').replaceChildren(...(nodos.length ? [h('p', { className: 'cap' }, unidas.length ? 'Mesas unidas a esta' : 'Unir esta mesa a otra'), ...nodos] : []));
+  const libres = destinos.filter(m => !m.pedido);
+  if (mesa.pedido && libres.length) {
+    const sel = h('select', {}, ...libres.map(m => h('option', { value: m.id }, `${m.nombre} (${m.asientos} asientos)`)));
+    sel.setAttribute('aria-label', 'Mesa a la que pasa la cuenta');
+    nodos.push(h('p', { className: 'cap' }, 'Pasar la cuenta a otra mesa'), sel,
+      h('button', { className: 'btn btn-sm', type: 'button', onclick: () => accion(`/staff/orders/${mesa.pedido}/move`, { into: Number(sel.value) }) }, 'Pasar la cuenta'));
+  }
+  const titulo = unidas.length ? 'Mesas unidas a esta' : !mesa.pedido && destinos.length ? 'Unir esta mesa a otra' : '';
+  $('union').replaceChildren(...(titulo ? [h('p', { className: 'cap' }, titulo)] : []), ...nodos);
 }
 // Si no cambio nada no se redibuja: redibujar justo durante un toque haria perder el clic.
 function cambio(datos) {

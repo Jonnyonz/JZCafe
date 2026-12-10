@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from app.auth import require_role
 from app.domain import local_today, suggested_discount
+from app.routers import v1
 from app.options import Options, opts, save_options
 from app.security import hash_api_key, hash_table_token, image_extension, new_api_key, new_table_token
 
@@ -491,6 +492,12 @@ async def top_products(request: Request, days: int = 30, user: dict = Depends(AD
         days,
     )
     return [dict(r) for r in rows]
+
+
+@router.get("/reports/sales")
+async def sales(request: Request, desde: date | None = None, hasta: date | None = None, user: dict = Depends(ADMIN)) -> dict:
+    """Ventas entre dos fechas: el mismo calculo que da la API (/api/v1/reportes/ventas)."""
+    return await v1.ventas(request, desde, hasta)
 
 
 @router.get("/reports/expiring")

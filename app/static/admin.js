@@ -145,17 +145,15 @@ async function mostrarQr(nombre, token) {
 async function verMesas() {
   const mesas = await leer('/tables');
   lista('mesas', mesas.map(m => h('div', { className: 'fila' },
-    h('strong', { className: 'nombre' }, m.name),
+    h('label', { className: 'nombre-mesa' },
+      h('input', { value: m.name, required: true, maxLength: 40, ariaLabel: 'Nombre de la mesa', onchange: e => hacer(async () => {
+        if (e.target.reportValidity()) try { await adm('/tables/' + m.id, { name: e.target.value.trim() }, 'PATCH'); } finally { await cargar(); }
+      }) })),
     h('label', { className: 'corto' }, 'Asientos',
       h('input', { type: 'number', min: 1, max: 99, value: m.seats, onchange: e => hacer(async () => {
         if (e.target.reportValidity()) await adm('/tables/' + m.id, { seats: Number(e.target.value) }, 'PATCH');
       }) })),
-    h('span', { className: 'badge ' + (m.active ? 'b-ok' : 'b-ne') }, m.active ? 'Activa' : 'Desactivada'),
-    boton('Renombrar', async () => {
-      const nombre = prompt('Nombre de la mesa', m.name)?.trim();
-      if (!nombre || nombre === m.name) return false;
-      await adm('/tables/' + m.id, { name: nombre }, 'PATCH');
-    }),
+    m.active ? '' : h('span', { className: 'badge b-ne' }, 'Desactivada'),
     boton('Nuevo QR', async () => {
       if (!confirm(`El QR actual de ${m.name} va a dejar de funcionar. ¿Generar uno nuevo?`)) return false;
       await mostrarQr(m.name, (await adm(`/tables/${m.id}/rotate-token`)).token_qr);
@@ -185,12 +183,29 @@ async function verUsuarios() {
 
 // --- Reportes ---
 
+// Fecha local 'AAAA-MM-DD' de hace n dias.
+const haceDias = n => { const d = new Date(); d.setDate(d.getDate() - n); return d.toLocaleDateString('sv'); };
+const fVentas = $('f-ventas');
+const rango = dias => { fVentas.desde.value = haceDias(dias - 1); fVentas.hasta.value = haceDias(0); };
+rango(30);
+fVentas.onsubmit = e => { e.preventDefault(); hacer(verReportes); };
+for (const b of fVentas.querySelectorAll('[data-dias]')) b.onclick = () => { rango(Number(b.dataset.dias)); hacer(verReportes); };
+
 async function verReportes() {
-  const [vendidos, vencen] = await Promise.all([leer('/reports/top-products?days=30'), leer('/reports/expiring')]);
-  lista('r-vendidos', vendidos.map(v => h('div', { className: 'fila' },
-    h('span', { className: 'cantidad' }, v.unidades + '×'),
-    h('span', { className: 'nombre' }, v.name),
-    h('span', { className: 'mono' }, plata(v.ingresos_centavos)))), 'Sin ventas en los últimos 30 días.');
+  const [v, vencen] = await Promise.all([
+    leer(`/reports/sales?desde=${fVentas.desde.value}&hasta=${fVentas.hasta.value}`), leer('/reports/expiring')]);
+  const dato = (titulo, valor) => h('div', { className: 'kpi' }, h('span', { className: 'cap' }, titulo), h('strong', {}, valor));
+  $('r-total').replaceChildren(dato('Total vendido', plata(v.total_centavos)), dato('Cuentas cerradas', String(v.cuentas)),
+    dato('Promedio por cuenta', plata(v.cuentas ? v.total_centavos / v.cuentas : 0)));
+  const fila = (nombre, medio, importe) => h('div', { className: 'fila' },
+    h('span', { className: 'nombre' }, nombre), h('span', { className: 'muted' }, medio), h('span', { className: 'mono' }, plata(importe)));
+  const cuentas = n => n === 1 ? '1 cuenta' : n + ' cuentas';
+  lista('r-dias', v.por_dia.map(d => fila(fecha(d.dia), cuentas(d.cuentas), d.total_centavos)), 'Sin ventas en esas fechas.');
+  lista('r-medios', v.por_medio_de_pago.map(m => fila(m.medio_de_pago, cuentas(m.cuentas), m.total_centavos)), 'Sin ventas en esas fechas.');
+  lista('r-vendidos', v.por_producto.slice(0, 20).map(p => h('div', { className: 'fila' },
+    h('span', { className: 'cantidad' }, p.unidades + '×'),
+    h('span', { className: 'nombre' }, p.nombre),
+    h('span', { className: 'mono' }, plata(p.total_centavos)))), 'Sin ventas en esas fechas.');
   lista('r-vencen', vencen.map(l => h('div', { className: 'fila' },
     h('span', { className: 'nombre' }, l.insumo),
     h('span', { className: 'mono' }, String(l.cantidad)),
@@ -261,7 +276,7 @@ const cDescuentos = listaEditable('c-descuentos', [
 const cHorarios = listaEditable('c-horarios', [
   ['dia', 'Día', { opciones: ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'] }],
   ['desde', 'Desde', { type: 'time', required: true }], ['hasta', 'Hasta', { type: 'time', required: true }]], 'Agregar horario');
-const NUMEROS = ['reserva_intervalo_min', 'reserva_max_personas', 'reserva_dias_adelante', 'max_cantidad', 'max_lineas', 'cocina_aviso_min', 'cocina_demora_min', 'reserva_turno_min',
+const NUMEROS = ['reserva_cupo_personas', 'reserva_intervalo_min', 'reserva_max_personas', 'reserva_dias_adelante', 'max_cantidad', 'max_lineas', 'cocina_aviso_min', 'cocina_demora_min', 'reserva_turno_min',
   'reserva_aviso_min', 'reserva_espera_min', 'vencimiento_aviso_dias'];
 
 async function verConfig() {

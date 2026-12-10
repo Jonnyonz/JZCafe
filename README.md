@@ -209,7 +209,7 @@ Hecho:
 
 Pendiente:
 
-- Reservas: cupo por horario en la página pública (hoy decide el personal al confirmar) y el flujo de WhatsApp, que se arma fuera de JZCafe (n8n) con el aviso de reservas y la API.
+- Reservas: el flujo de WhatsApp, que se arma fuera de JZCafe (n8n) con el aviso de reservas y la API.
 - Facturación electrónica (segunda etapa, con JZBill).
 
 ## Licencia

@@ -51,6 +51,30 @@ def slots(o: Options, day: date) -> list[str]:
     return sorted(out)
 
 
+async def free_slots(conn: Any, o: Options, day: date, party: int) -> list[str]:
+    """Los turnos del dia donde todavia entran `party` personas: las reservas vigentes dentro del turno no superan el cupo."""
+    hours = slots(o, day)
+    if not hours:
+        return []
+    await expire_holds(conn)
+    cap = o.reserva_cupo_personas or await conn.fetchval("SELECT COALESCE(SUM(seats), 0) FROM tables WHERE active")
+    turn = timedelta(minutes=o.reserva_turno_min)
+    start = datetime.combine(day, time.min, LOCAL_TZ)
+    taken = await conn.fetch(
+        "SELECT reserved_for, party_size FROM reservations WHERE status = ANY($1::text[]) AND reserved_for > $2 AND reserved_for < $3",
+        list(ACTIVE),
+        start - turn,
+        start + timedelta(days=1) + turn,
+    )
+    out = []
+    for hhmm in hours:
+        at = datetime.combine(day, time.fromisoformat(hhmm), LOCAL_TZ)
+        busy = sum(t["party_size"] for t in taken if abs(t["reserved_for"] - at) < turn)
+        if busy + party <= cap:
+            out.append(hhmm)
+    return out
+
+
 def _send(url: str, body: bytes) -> None:
     request = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
     try:
@@ -120,6 +144,7 @@ def as_dict(r: Any) -> dict:
         "telefono": r["phone"],
         "personas": r["party_size"],
         "cuando": r["reserved_for"],
+        "dia": r["reserved_for"].astimezone(LOCAL_TZ).date().isoformat(),
         "hora": r["reserved_for"].astimezone(LOCAL_TZ).strftime("%H:%M"),
         "mesa_id": r["table_id"],
         "mesa": r["mesa"],
@@ -246,6 +271,15 @@ def notify_change(app: Any, reserva: dict, before: str, *, source: str) -> None:
     """Avisa solo si la reserva paso a confirmada o a cancelada."""
     if reserva["estado"] != before and reserva["estado"] in ("confirmada", "cancelada"):
         notify(app, reserva["estado"], reserva, source=source)
+
+
+@router.get("/pending")
+async def pending(request: Request, user: dict = Depends(STAFF)) -> list[dict]:
+    """Reservas sin confirmar de cualquier dia, la mas proxima primero: son las que alguien tiene que mirar."""
+    async with request.app.state.pool.acquire() as conn:
+        await expire_holds(conn)
+        rows = await conn.fetch(SELECT + " WHERE r.status = 'pendiente' ORDER BY r.reserved_for, r.id")
+    return [as_dict(x) for x in rows]
 
 
 @router.get("")

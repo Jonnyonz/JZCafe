@@ -6,6 +6,7 @@ from datetime import timedelta
 from typing import Annotated
 from uuid import UUID
 
+import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -264,6 +265,27 @@ async def mark_delivered(item_id: int, request: Request, user: dict = Depends(ST
     if updated is None:
         raise HTTPException(status_code=409, detail="El item no esta listo para entregar.")
     return {"ok": True}
+
+
+@router.post("/orders/{order_id}/move")
+async def move_order(order_id: int, body: MergeIn, request: Request, user: dict = Depends(STAFF)) -> dict:
+    """Pasa la cuenta abierta a otra mesa (el cliente se cambio de lugar). La mesa de destino no puede tener cuenta."""
+    async with request.app.state.pool.acquire() as conn:
+        async with conn.transaction():
+            target = await services.resolve_table(conn, body.into)
+            if target is None:
+                raise HTTPException(status_code=404, detail="Mesa no encontrada.")
+            current = await conn.fetchval("SELECT table_id FROM orders WHERE id = $1 AND status = 'abierta' FOR UPDATE", order_id)
+            if current is None:
+                raise HTTPException(status_code=404, detail="La cuenta no existe o ya esta cerrada.")
+            if current == target:
+                raise HTTPException(status_code=400, detail="La cuenta ya esta en esa mesa.")
+            try:
+                async with conn.transaction():
+                    await conn.execute("UPDATE orders SET table_id = $2 WHERE id = $1", order_id, target)
+            except asyncpg.UniqueViolationError:
+                raise HTTPException(status_code=409, detail="Esa mesa ya tiene una cuenta abierta.")
+    return {"mesa_id": target}
 
 
 @router.post("/orders/{order_id}/close")

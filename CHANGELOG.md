@@ -1,5 +1,23 @@
 # Cambios
 
+## 0.9.0 — 2026-12-10
+
+Refinamientos de reservas, mesas y reportes. No trae migración.
+
+- **Cupo por horario en la reserva pública**: la página deja de ofrecer un horario cuando las reservas vigentes
+  dentro del turno, más las personas que se piden, superan el cupo. El cupo son los asientos de las mesas activas
+  o, si se carga, el número de "Personas a la vez" de Configuración. Los horarios se recalculan al cambiar la
+  cantidad de personas. Las reservas que carga el personal o entran por la API no tienen este límite.
+- **Reservas sin confirmar a la vista**: número al lado de Reservas en el menú, indicador en Inicio y, en la
+  agenda, un aviso con las pendientes de otros días (un toque lleva a ese día).
+- **Pasar la cuenta a otra mesa**: desde la cuenta abierta se elige una mesa libre y la cuenta se muda entera.
+- **Mesas y QR**: el nombre se edita en la misma fila (ya no con un cuadro del navegador) y la fila entra en un
+  renglón; la etiqueta de estado aparece solo en las desactivadas.
+- **Reportes**: ventas entre dos fechas (con atajos Hoy, 7 y 30 días): total, cuentas, promedio por cuenta,
+  ventas por día, por medio de pago y más vendidos. Antes solo había "más vendidos" de 30 días fijos.
+- **API**: `GET /api/v1/reportes/ventas` suma `por_dia`; las reservas suman `dia`.
+- Reservar un horario que ya no está disponible responde 409 (antes 400).
+
 ## 0.8.0 — 2026-12-09
 
 Reservas, segunda etapa: el cliente reserva solo, puede cancelar con su enlace, y el sistema avisa a otro

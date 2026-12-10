@@ -424,6 +424,8 @@ def test_api_v1_keys_scopes_reads_and_orders(admin):
     sales = admin.get("/api/v1/reportes/ventas", headers=lectura).json()
     assert sales["cuentas"] == 1 and sales["total_centavos"] == 5000
     assert sales["por_medio_de_pago"] == [{"medio_de_pago": "Efectivo", "cuentas": 1, "total_centavos": 5000}]
+    assert sales["por_dia"] == [{"dia": local_today().isoformat(), "cuentas": 1, "total_centavos": 5000}]
+    assert admin.get("/api/admin/reports/sales").json()["total_centavos"] == 5000
     assert sales["por_producto"][0]["unidades"] == 2
     assert admin.get("/api/v1/reportes/ventas?desde=2026-02-01&hasta=2026-01-01", headers=lectura).status_code == 400
 
@@ -577,6 +579,14 @@ def test_merged_tables_share_the_account_and_seats(admin):
     mesas = {m["nombre"]: (m["asientos"], m["pedido"]) for m in admin.get("/api/staff/tables").json()}
     assert mesas["Mesa 1"] == (4, pedido) and mesas["Mesa 2"] == (2, None)
 
+    # Pasar la cuenta a otra mesa: solo a una sin cuenta.
+    otro = unsafe(admin, "POST", f"/api/staff/tables/{b['id']}/orders", json=item()).json()["pedido"]
+    assert unsafe(admin, "POST", f"/api/staff/orders/{otro}/move", json={"into": a["id"]}).status_code == 409
+    assert unsafe(admin, "POST", f"/api/staff/orders/{otro}/move", json={"into": b["id"]}).status_code == 400
+    assert unsafe(admin, "POST", f"/api/staff/orders/{otro}/move", json={"into": c["id"]}).json() == {"mesa_id": c["id"]}
+    assert {m["nombre"]: m["pedido"] for m in admin.get("/api/staff/tables").json()} == {"Mesa 1": pedido, "Mesa 2": None, "Mesa 3": otro}
+    assert unsafe(admin, "POST", f"/api/staff/orders/{otro}/move", json={"into": b["id"]}).status_code == 200
+
     # Editar asientos y nombre; desactivar una principal suelta a las unidas.
     assert unsafe(admin, "PATCH", f"/api/admin/tables/{c['id']}", json={"seats": 8, "name": "Salon"}).status_code == 200
     unsafe(admin, "POST", f"/api/staff/tables/{b['id']}/merge", json={"into": c["id"]})
@@ -668,10 +678,13 @@ def test_public_booking_slots_hold_cancel_link_and_webhook(admin, monkeypatch):
     # La direccion del aviso no viaja a las pantallas del personal.
     assert "reserva_webhook_url" not in admin.get("/api/auth/me").json()["config"]
 
+    # El cupo son los asientos de las mesas activas.
+    unsafe(admin, "POST", "/api/admin/tables", json={"name": "Mesa 1", "seats": 4})
     api = anonymous(admin)
     assert api.get(f"/api/public/reservations/slots?day={day}").json() == ["12:00", "12:30", "13:00"]
+    assert api.get(f"/api/public/reservations/slots?day={day}&personas=5").json() == []
     assert api.get(f"/api/public/reservations/slots?day={day + timedelta(days=1)}").json() == []
-    assert api.post("/api/public/reservations", json={**body, "at": "15:00"}).status_code == 400
+    assert api.post("/api/public/reservations", json={**body, "at": "15:00"}).status_code == 409
     assert api.post("/api/public/reservations", json={**body, "party_size": 7}).status_code == 400
     hecha = api.post("/api/public/reservations", json=body)
     assert hecha.status_code == 201, hecha.text
@@ -679,6 +692,10 @@ def test_public_booking_slots_hold_cancel_link_and_webhook(admin, monkeypatch):
     assert enlace.startswith("/r/") and hecha.json()["hora"] == "12:30"
     assert api.get(enlace).status_code == 200  # la pagina del enlace
     token = enlace[3:]
+    # Con 2 de 4 asientos tomados dentro del turno, ya no entran 3 en ningun horario cercano; 2 si.
+    assert api.get(f"/api/public/reservations/slots?day={day}&personas=3").json() == []
+    assert len(api.get(f"/api/public/reservations/slots?day={day}&personas=2").json()) == 3
+    assert api.post("/api/public/reservations", json={**body, "party_size": 3, "at": "13:00"}).status_code == 409
 
     vista = api.get(f"/api/public/reservations/by-token/{token}").json()
     assert vista["estado"] == "pendiente" and vista["nombre"] == "Luz" and "telefono" not in vista
@@ -686,6 +703,7 @@ def test_public_booking_slots_hold_cancel_link_and_webhook(admin, monkeypatch):
 
     # El personal la ve pendiente y sin mesa, y la confirma.
     login(admin, "admin")
+    assert [(x["nombre"], x["dia"]) for x in admin.get("/api/staff/reservations/pending").json()] == [("Luz", day.isoformat())]
     r = admin.get(f"/api/staff/reservations?day={day}").json()["reservas"][0]
     assert (r["estado"], r["mesa_id"], r["telefono"]) == ("pendiente", None, "1155550000")
     assert unsafe(admin, "PATCH", f"/api/staff/reservations/{r['id']}", json={"status": "confirmada"}).status_code == 200

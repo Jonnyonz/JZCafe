@@ -187,11 +187,18 @@ class VentaPorProducto(BaseModel):
     total_centavos: int
 
 
+class VentaPorDia(BaseModel):
+    dia: date
+    cuentas: int
+    total_centavos: int
+
+
 class Ventas(BaseModel):
     desde: date
     hasta: date
     cuentas: int
     total_centavos: int
+    por_dia: list[VentaPorDia]
     por_medio_de_pago: list[VentaPorMedio]
     por_producto: list[VentaPorProducto]
 
@@ -416,6 +423,14 @@ async def ventas(
         """,
         *args,
     )
+    dias = await pool.fetch(
+        f"""
+        SELECT (o.closed_at AT TIME ZONE $3)::date AS dia, COUNT(*)::int AS cuentas, SUM(o.total_cents)::int AS total_centavos
+        FROM orders o WHERE {cerradas}
+        GROUP BY 1 ORDER BY 1
+        """,
+        *args,
+    )
     productos = await pool.fetch(
         f"""
         SELECT p.id AS producto_id, p.name AS nombre, SUM(oi.quantity)::int AS unidades,
@@ -431,6 +446,7 @@ async def ventas(
         "hasta": hasta,
         "cuentas": sum(m["cuentas"] for m in medios),
         "total_centavos": sum(m["total_centavos"] for m in medios),
+        "por_dia": [dict(d) for d in dias],
         "por_medio_de_pago": [dict(m) for m in medios],
         "por_producto": [dict(p) for p in productos],
     }
