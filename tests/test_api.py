@@ -514,7 +514,7 @@ def test_reservations_agenda_table_clash_and_states(admin):
 
 def test_options_are_editable_and_rule_orders(admin):
     defaults = admin.get("/api/admin/options").json()
-    assert defaults["medios_de_pago"][0] == "Efectivo" and {**admin.get("/api/auth/me").json()["config"], "reserva_webhook_url": ""} == defaults
+    assert defaults["medios_de_pago"][0] == "Efectivo" and {**admin.get("/api/auth/me").json()["config"], "reserva_webhook_url": ""} == {**defaults, "facturacion": False, "facturacion_pantallas": False}
 
     cat = unsafe(admin, "POST", "/api/admin/categories", json={"name": "Bar"}).json()["id"]
     prod = unsafe(admin, "POST", "/api/admin/products", json={"category_id": cat, "name": "Agua", "price_cents": 100}).json()["id"]
@@ -716,3 +716,49 @@ def test_public_booking_slots_hold_cancel_link_and_webhook(admin, monkeypatch):
     assert avisos[0][0] == "http://n8n.local/webhook/reservas"
     assert avisos[0][1]["origen"] == "web" and avisos[0][1]["cancelar"] == enlace and avisos[0][1]["reserva"]["nombre"] == "Luz"
     assert avisos[2][1]["origen"] == "cliente"
+
+
+def test_closed_account_is_invoiced_once_and_retried_when_billing_is_down(admin, app, monkeypatch):
+    """Con JZBill conectado, cerrar la cuenta pide la factura. Si JZBill no responde la cuenta se cierra igual
+    y la factura se reintenta; una vez emitida no se vuelve a pedir."""
+    import json
+    from dataclasses import replace
+
+    from app import billing
+
+    app.state.settings = replace(app.state.settings, bill_url="http://bill:8000", bill_api_key="jzb_prueba")
+    sent, state = [], {"down": True}
+
+    def fake(settings, method, path, body=None):
+        if state["down"]:
+            raise billing.BillingError("No se pudo conectar con la facturación.")
+        if method == "GET":
+            return 200, b"%PDF-1.4 prueba"
+        sent.append(body)
+        invoice = {"id": "0b0e7a52-3c1d-4f6a-9b7e-2f4d5a6b7c8d", "nombre": "Factura C", "punto_venta": 1, "numero": 12, "cae": "70000000000012"}
+        return 201, json.dumps(invoice).encode()
+
+    monkeypatch.setattr(billing, "_request", fake)
+    assert admin.get("/api/auth/me").json()["config"]["facturacion"] is True
+    cat = unsafe(admin, "POST", "/api/admin/categories", json={"name": "Cafeteria"}).json()["id"]
+    prod = unsafe(admin, "POST", "/api/admin/products", json={"category_id": cat, "name": "Espresso", "price_cents": 900}).json()["id"]
+    mesa = unsafe(admin, "POST", "/api/admin/tables", json={"name": "Mesa 1"}).json()["id"]
+    payload = {"items": [{"client_item_id": str(uuid.uuid4()), "product_id": prod, "quantity": 2}]}
+    order = unsafe(admin, "POST", f"/api/staff/tables/{mesa}/orders", json=payload).json()["pedido"]
+    assert unsafe(admin, "POST", f"/api/staff/orders/{order}/invoice").status_code == 502  # cuenta abierta: no se factura
+
+    closed = unsafe(admin, "POST", f"/api/staff/orders/{order}/close", json={"payment_method": "efectivo"})
+    assert closed.status_code == 200 and closed.json()["factura"] is None and "conectar" in closed.json()["factura_error"]
+    assert admin.get(f"/api/staff/orders/{order}").json()["estado"] == "cerrada"
+    assert unsafe(admin, "POST", f"/api/staff/orders/{order}/invoice").status_code == 502
+    assert admin.get(f"/api/staff/orders/{order}/invoice.pdf").status_code == 502
+
+    state["down"] = False
+    factura = {"numero": "Factura C 00001-00000012", "cae": "70000000000012"}
+    assert unsafe(admin, "POST", f"/api/staff/orders/{order}/invoice").json() == {"factura": factura}
+    assert sent[0]["lineas"] == [{"descripcion": "Espresso", "cantidad": "2", "precio_unitario": "9.00"}]
+    assert sent[0]["referencia"].startswith(f"cafe-{order}-")
+    # Ya facturada: pedirla de nuevo devuelve la guardada, sin volver a JZBill.
+    assert unsafe(admin, "POST", f"/api/staff/orders/{order}/invoice").json() == {"factura": factura}
+    assert len(sent) == 1 and admin.get(f"/api/staff/orders/{order}").json()["factura"] == factura
+    assert admin.get(f"/api/staff/orders/{order}/invoice.pdf").content.startswith(b"%PDF")

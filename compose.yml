@@ -4,8 +4,11 @@
 #
 # Redes:
 #   bd      interna, sin salida: solo la app llega a PostgreSQL, y PostgreSQL no llega a internet.
-#   salida  la de la app: por ahi llega a la impresora de cocina (KITCHEN_PRINTER).
+#   salida  la de la app: por ahi llega a la impresora de cocina (KITCHEN_PRINTER), y JZBill a ARCA.
 # Solo la app publica un puerto (http): el HTTPS lo da Nginx Proxy Manager.
+# Facturacion (opcional, perfil "facturacion"): el servicio "bill" es JZBill, el facturador de ARCA, como modulo de
+# JZCafe. No publica puerto: JZCafe le pide las facturas por la red interna y muestra sus pantallas en /facturacion/.
+# Usa otra base ("jzbill") en el mismo PostgreSQL. Lo activa: sudo JZC_FACTURACION=1 ./install.sh
 # Volumenes: "db" (la base) y "fotos" (fotos de productos). install.sh respalda los dos en backups/.
 name: jzcafe
 
@@ -60,6 +63,50 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: ${APP_MEM_LIMIT:-192m}
+
+  bill:
+    logging: *logs
+    profiles: [facturacion]
+    # install.sh deja JZB_IMAGE en el .env con la imagen publicada de JZBill que bajo.
+    image: ${JZB_IMAGE:-ghcr.io/jonnyonz/jzbill:latest}
+    restart: unless-stopped
+    # La imagen de JZBill trae HTTPS propio para cuando corre sola. Aca nadie llega desde afuera: habla HTTP solo
+    # con JZCafe, por la red interna, y el HTTPS lo pone el mismo proxy que le da HTTPS a JZCafe.
+    command: ["uvicorn", "jzbill.main:app", "--app-dir", "/app/backend", "--host", "0.0.0.0", "--port", "8000",
+              "--workers", "1", "--no-proxy-headers", "--no-server-header"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: jzbill
+      POSTGRES_USER: jzbill
+      POSTGRES_PASSWORD: ${BILL_DB_PASSWORD:-}
+      SETUP_TOKEN: ${BILL_SETUP_TOKEN:-}
+      SECRETS_KEY_FILE: /run/secrets/bill_clave
+      COOKIES_SECURE: ${BILL_COOKIES_SECURE:-true}
+      # Quien le habla es JZCafe, desde una red de Docker: de ahi toma la IP real del usuario (auditoria y
+      # limite de intentos). Sin puerto publicado, nadie de afuera puede mandarle esa cabecera.
+      TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+    secrets: [bill_clave]
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [bd, salida]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${BILL_MEM_LIMIT:-192m}
+
+secrets:
+  # Clave maestra de JZBill (cifra los certificados de ARCA). La genera install.sh. Respaldarla APARTE de la base.
+  bill_clave:
+    file: ./bill/clave-secretos
 
 volumes:
   db:

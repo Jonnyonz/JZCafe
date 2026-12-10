@@ -22,6 +22,9 @@ class Settings:
     cookie_secure: bool = True
     photos_dir: Path = Path("data/fotos")
     kitchen_printer: str = ""  # host:puerto de la impresora de cocina; vacio = no se imprime
+    # Facturacion con JZBill (app/billing.py): direccion de JZBill y clave jzb_ creada en sus Integraciones.
+    bill_url: str = ""
+    bill_api_key: str = ""
 
 
 def _as_bool(value: str) -> bool:
@@ -43,7 +46,13 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     if kitchen_printer and not kitchen_printer.rpartition(":")[2].isdigit():
         raise RuntimeError("KITCHEN_PRINTER debe ser host:puerto, por ejemplo 192.168.0.50:9100.")
 
+    bill_url = env.get("BILL_URL", "").strip().rstrip("/")
+    if bill_url and not bill_url.startswith(("http://", "https://")):
+        raise RuntimeError("BILL_URL debe empezar con http:// o https://, por ejemplo http://bill:8000.")
+
     return Settings(
+        bill_url=bill_url,
+        bill_api_key=env.get("BILL_API_KEY", "").strip(),
         kitchen_printer=kitchen_printer,
         database_url=database_url,
         secret_key=secret_key,

@@ -1,5 +1,24 @@
 # Cambios
 
+## 0.10.0 — 2026-12-10
+
+Facturación electrónica (ARCA) con JZBill como módulo. Es opcional: sin activarla, todo sigue igual.
+Trae la migración 007.
+
+- **Factura al cerrar la cuenta**: con la facturación conectada, cerrar una cuenta emite la factura y el ticket
+  muestra el número y el CAE, con **Ver factura** (el PDF). Hoy factura a consumidor final.
+- **Si la facturación no responde** (JZBill o ARCA caídos), la cuenta se cierra igual: el ticket dice "Factura
+  pendiente" y trae el botón **Facturar** para reintentar. Reintentar nunca emite dos facturas de la misma cuenta.
+- **JZBill adentro de JZCafe**: es un contenedor más de la instalación, sin puerto ni dirección propia. Se activa
+  una vez con `sudo JZC_FACTURACION=1 ./install.sh`; desde ahí, cada `./install.sh` actualiza también JZBill y
+  respalda su base (`backups/jzbill-*.sql.gz`). Usa otra base en el mismo PostgreSQL.
+- **Pantallas de facturación en `/facturacion/`** (menú Facturación, solo administrador): razón social,
+  certificado de ARCA, puntos de venta y comprobantes. JZBill pide su propio usuario. Para conectar: crear en
+  Integraciones una clave de API para JZCafe y cargarla en `BILL_API_KEY` del `.env`.
+- Variables nuevas: `BILL_URL` y `BILL_API_KEY`. Respaldar aparte `bill/clave-secretos`: cifra los certificados.
+- Pendiente: la venta facturada no genera movimiento en la caja de JZBill, la factura sale en hoja A4 (no en
+  ticket de 80 mm) y la instalación nativa todavía no suma JZBill.
+
 ## 0.9.0 — 2026-12-10
 
 Refinamientos de reservas, mesas y reportes. No trae migración.

@@ -12,6 +12,8 @@ self.addEventListener('fetch', e => {
   if (url.pathname.startsWith('/api/') && !API_SIN_CONEXION.includes(url.pathname)) return;
   // Las paginas de mesa llevan el token del QR en la direccion: no se guardan.
   if (url.pathname.startsWith('/m/')) return;
+  // Las pantallas de JZBill (facturacion) traen datos fiscales: nunca se guardan.
+  if (url.pathname.startsWith('/facturacion')) return;
   // 'no-cache' obliga a revalidar con el servidor: sin eso, una copia vieja que el navegador todavia
   // considere vigente (por ejemplo, guardada por un proxy que le puso vencimiento) se serviria como buena.
   e.respondWith(

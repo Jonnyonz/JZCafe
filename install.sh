@@ -4,6 +4,7 @@
 #   sudo ./install.sh                       instala o actualiza
 #   sudo JZC_NO_UPDATE=1 ./install.sh       reconstruye sin traer codigo nuevo
 #   sudo JZC_BUILD=1 ./install.sh           compila la imagen aca en vez de bajar la publicada
+#   sudo JZC_FACTURACION=1 ./install.sh     suma la facturacion (JZBill como modulo); queda activada para siempre
 #
 # Primera vez: genera .env con claves aleatorias (base, SECRET_KEY y SETUP_TOKEN) y muestra como crear el
 # primer administrador.
@@ -59,12 +60,43 @@ if [ ! -f .env ]; then
 fi
 leer() { grep -E "^$1=" .env | tail -n1 | cut -d= -f2-; }
 
+# 1b. Facturacion (opcional): JZBill, el facturador de ARCA, como un contenedor mas de esta instalacion. No
+# publica puerto: se usa desde JZCafe (/facturacion/). Una vez activada, cada corrida de este instalador
+# tambien actualiza JZBill.
+if [ "${JZC_FACTURACION:-}" = "1" ] && ! grep -q '^COMPOSE_PROFILES=.*facturacion' .env; then
+    sed -i '/^COMPOSE_PROFILES=/d;/^BILL_URL=/d;/^BILL_DB_PASSWORD=/d;/^BILL_SETUP_TOKEN=/d' .env
+    grep -q '^BILL_API_KEY=' .env || echo "BILL_API_KEY=" >> .env
+    {
+        echo "COMPOSE_PROFILES=facturacion"
+        echo "BILL_URL=http://bill:8000"
+        echo "BILL_DB_PASSWORD=$(openssl rand -hex 24)"
+        echo "BILL_SETUP_TOKEN=$(openssl rand -hex 24)"
+    } >> .env
+    echo "Facturacion activada (JZBill)."
+fi
+FACTURACION=0
+if grep -q '^COMPOSE_PROFILES=.*facturacion' .env; then
+    FACTURACION=1
+    # Clave maestra de JZBill: cifra los certificados de ARCA. Si se pierde, hay que volver a cargarlos.
+    mkdir -p bill
+    [ -s bill/clave-secretos ] || openssl rand -base64 32 > bill/clave-secretos
+    chown 10001:10001 bill/clave-secretos
+    chmod 400 bill/clave-secretos
+    # La cookie de JZBill sigue a la de JZCafe: sin HTTPS (COOKIE_SECURE=0) tampoco puede ser Secure.
+    sed -i '/^BILL_COOKIES_SECURE=/d' .env
+    if [ "$(leer COOKIE_SECURE)" = "0" ]; then echo "BILL_COOKIES_SECURE=false" >> .env; fi
+fi
+
 # 2. Respaldo de la base y de las fotos antes de reconstruir (si ya estaba corriendo).
 SELLO="$(date -u +%Y%m%d-%H%M%S)"
 if docker compose ps --status running --services 2>/dev/null | grep -qx db; then
     mkdir -p backups
     docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' | gzip > "backups/jzcafe-$SELLO.sql.gz"
     echo "Base respaldada en backups/jzcafe-$SELLO.sql.gz"
+    if [ "$FACTURACION" = "1" ] && docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT 1 FROM pg_database WHERE datname = '\''jzbill'\''"' | grep -q 1; then
+        docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" jzbill' | gzip > "backups/jzbill-$SELLO.sql.gz"
+        echo "Base de facturacion respaldada en backups/jzbill-$SELLO.sql.gz"
+    fi
 fi
 if docker compose ps --status running --services 2>/dev/null | grep -qx app; then
     mkdir -p backups
@@ -76,7 +108,8 @@ fi
 # compila en este servidor. Solo se baja si el codigo esta parado justo en el tag de su version (v<version>):
 # asi la imagen y el codigo son lo mismo. La version es el primer titulo "## X.Y.Z" de CHANGELOG.md.
 IMAGEN=""
-VERSION="$(sed -n 's/^## \([0-9][0-9.]*\).*/\1/p' CHANGELOG.md | head -n1)"
+# Sin "| head": con pipefail, cortar la salida de sed a la primera linea puede abortar el instalador.
+VERSION="$(sed -n '/^## [0-9]/{s/^## \([0-9][0-9.]*\).*/\1/p;q;}' CHANGELOG.md)"
 if [ "${JZC_BUILD:-}" != "1" ] && [ -n "$VERSION" ] && [ -d .git ] \
     && [ "$(git -c safe.directory="$PWD" describe --tags --exact-match HEAD 2> /dev/null)" = "v$VERSION" ]; then
     IMAGEN="ghcr.io/jonnyonz/jzcafe:v$VERSION"
@@ -86,6 +119,29 @@ if [ "${JZC_BUILD:-}" != "1" ] && [ -n "$VERSION" ] && [ -d .git ] \
         IMAGEN=""
     fi
 fi
+# 3b. Facturacion: base propia de JZBill en el mismo PostgreSQL y su imagen publicada. JZBill no se compila
+# aca; si la imagen no se puede bajar y no hay una anterior, JZCafe arranca igual, sin facturar.
+if [ "$FACTURACION" = "1" ]; then
+    docker compose up -d --wait db
+    CLAVE_BILL="$(leer BILL_DB_PASSWORD)"   # hexadecimal: se puede escribir tal cual en el SQL
+    docker compose exec -T db sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<SQL
+DO \$\$ BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'jzbill') THEN CREATE ROLE jzbill LOGIN; END IF;
+END \$\$;
+ALTER ROLE jzbill PASSWORD '$CLAVE_BILL';
+SELECT 'CREATE DATABASE jzbill OWNER jzbill' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'jzbill') \gexec
+SQL
+    IMAGEN_BILL="ghcr.io/jonnyonz/jzbill:${JZC_BILL_TAG:-latest}"
+    echo "Bajando la imagen de JZBill..."
+    if ! docker pull -q "$IMAGEN_BILL" > /dev/null 2>&1 && ! docker image inspect "$IMAGEN_BILL" > /dev/null 2>&1; then
+        echo "AVISO: no se pudo bajar $IMAGEN_BILL. JZCafe arranca sin facturacion; volver a correr ./install.sh."
+        export COMPOSE_PROFILES=""
+        FACTURACION=0
+    fi
+    sed -i '/^JZB_IMAGE=/d' .env
+    echo "JZB_IMAGE=$IMAGEN_BILL" >> .env
+fi
+
 # JZC_IMAGE queda en el .env para que un "docker compose up -d" a mano use la misma imagen.
 sed -i '/^JZC_IMAGE=/d' .env
 if [ -n "$IMAGEN" ]; then
@@ -119,6 +175,18 @@ for i in $(seq 1 30); do
             echo ""
             echo "  Ya hay un administrador y SETUP_TOKEN sigue cargado: vaciarlo (SETUP_TOKEN= en"
             echo "  $PWD/.env) y correr: docker compose up -d"
+        fi
+        if [ "$FACTURACION" = "1" ]; then
+            echo ""
+            echo "  Facturacion (JZBill): entrar como administrador y abrir Facturacion en el menu."
+            echo "  Respaldar APARTE de la base: $PWD/bill/clave-secretos (cifra los certificados de ARCA)."
+            if [ -z "$(leer BILL_API_KEY)" ]; then
+                echo "  Falta conectarla. 1) Crear el administrador de JZBill con este token:"
+                echo "       $(leer BILL_SETUP_TOKEN)"
+                echo "     2) Cargar la razon social, el certificado de ARCA y el punto de venta."
+                echo "     3) En Integraciones, Claves de API: crear una clave para JZCafe y pegarla en"
+                echo "        BILL_API_KEY= de $PWD/.env. Despues: docker compose up -d"
+            fi
         fi
         echo "=================================================="
         exit 0

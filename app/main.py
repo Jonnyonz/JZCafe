@@ -20,7 +20,7 @@ from jztech_core import (
 from app.config import Settings, load_settings
 from app.db import create_pool, migrate
 from app.options import Options, load_options
-from app.routers import admin, auth_routes, kitchen, public, reservations, staff, v1
+from app.routers import admin, auth_routes, bill_proxy, kitchen, public, reservations, staff, v1
 from app.security import RateLimiter
 
 # Rutas sin sesion. Cualquier otra debe depender de current_user (lo verifica el test de denegar por defecto).
@@ -43,6 +43,19 @@ PUBLIC_PATHS = [
 ]
 # Rutas de la API de integraciones: no usan sesion, las protege la clave Bearer (app.routers.v1.api_key).
 API_PATHS = [route.path for route in v1.router.routes]
+# Pantallas de JZBill reenviadas: exigen sesion de administrador (bill_proxy.admin_session), sin el CSRF de JZCafe.
+BILL_PATHS = [route.path for route in bill_proxy.router.routes]
+
+
+class Cabeceras(SecurityHeadersMiddleware):
+    """Las paginas de JZBill reenviadas llevan la politica de contenido de JZBill, no la de JZCafe."""
+
+    async def dispatch(self, request, call_next):
+        response = await super().dispatch(request, call_next)
+        csp = getattr(request.state, "csp", None)
+        if csp:
+            response.headers["Content-Security-Policy"] = csp
+        return response
 
 
 class Estaticos(StaticFiles):
@@ -88,7 +101,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # API de integraciones: 120 llamadas por minuto por clave.
     app.state.api_limiter = RateLimiter(limit=120, window_seconds=60)
 
-    app.add_middleware(SecurityHeadersMiddleware, hsts=settings.cookie_secure)
+    app.add_middleware(Cabeceras, hsts=settings.cookie_secure)
     install_generic_error_handler(app, "jzcafe")
     app.state.suite_css_href = montar_ui(app)
 
@@ -103,6 +116,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(kitchen.router)
     app.include_router(admin.router)
     app.include_router(v1.router)
+    app.include_router(bill_proxy.router)
 
     api_schema = get_openapi(
         title="JZCafe API",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+from app import billing
 from app.options import PRIVATE
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from jztech_core import (
@@ -77,7 +78,10 @@ async def me(request: Request, user: dict = Depends(current_user)) -> dict:
         "rol": user["role"],
         "csrf_token": generate_csrf_token(request.app.state.settings.secret_key, str(user["id"])),
         # Opciones del local que las pantallas necesitan (moneda, restricciones, medios de pago, tiempos).
-        "config": request.app.state.options.model_dump(exclude=PRIVATE),
+        # `facturacion`: hay un JZBill conectado, asi que cada cuenta cerrada lleva factura.
+        "config": {**request.app.state.options.model_dump(exclude=PRIVATE), "facturacion": billing.enabled(request.app.state.settings),
+                   # Hay un JZBill para administrar en /facturacion/ (aunque todavia falte la clave para facturar).
+                   "facturacion_pantallas": bool(request.app.state.settings.bill_url)},
     }
 
 

@@ -7,12 +7,12 @@ from typing import Annotated
 from uuid import UUID
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from app.options import opts
 
-from app import services
+from app import billing, services
 from app.auth import require_role
 from app.domain import LOCAL_TZ, MAX_ITEMS_PER_REQUEST, MAX_QTY_PER_ITEM
 from app.printing import print_kitchen
@@ -163,7 +163,8 @@ async def get_order(order_id: int, request: Request, user: dict = Depends(STAFF)
     pool = request.app.state.pool
     order = await pool.fetchrow(
         """
-        SELECT o.id, o.status, o.total_cents, o.payment_method, o.closed_at, t.name AS mesa
+        SELECT o.id, o.status, o.total_cents, o.payment_method, o.closed_at, t.name AS mesa,
+               o.invoice_id, o.invoice_number, o.invoice_cae
         FROM orders o JOIN tables t ON t.id = o.table_id
         WHERE o.id = $1
         """,
@@ -187,6 +188,7 @@ async def get_order(order_id: int, request: Request, user: dict = Depends(STAFF)
         "total_centavos": order["total_cents"],
         "medio_de_pago": order["payment_method"],
         "cerrada": order["closed_at"].isoformat() if order["closed_at"] else None,
+        "factura": billing.saved(order),
         "items": [
             {
                 "id": i["id"],
@@ -295,7 +297,34 @@ async def close(order_id: int, body: CloseIn, request: Request, user: dict = Dep
         async with conn.transaction():
             await services.require_open_order(conn, order_id)
             total = await services.close_order(conn, order_id, body.payment_method, opts(request))
-    return {"total_centavos": total}
+    # La cuenta ya quedo cerrada: si la factura falla (JZBill o ARCA caidos) queda pendiente y se reintenta del ticket.
+    factura, error = None, None
+    if billing.enabled(request.app.state.settings):
+        try:
+            factura = await billing.invoice_order(request.app, order_id)
+        except billing.BillingError as e:
+            error = str(e)
+    return {"total_centavos": total, "factura": factura, "factura_error": error}
+
+
+@router.post("/orders/{order_id}/invoice")
+async def invoice(order_id: int, request: Request, user: dict = Depends(STAFF)) -> dict:
+    """Factura una cuenta cerrada que quedo sin factura. Repetirlo no emite dos: JZBill reconoce la cuenta."""
+    if not billing.enabled(request.app.state.settings):
+        raise HTTPException(status_code=409, detail="La facturacion no esta configurada.")
+    try:
+        return {"factura": await billing.invoice_order(request.app, order_id)}
+    except billing.BillingError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@router.get("/orders/{order_id}/invoice.pdf")
+async def invoice_pdf(order_id: int, request: Request, user: dict = Depends(STAFF)) -> Response:
+    try:
+        pdf = await billing.invoice_pdf(request.app, order_id)
+    except billing.BillingError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="factura-{order_id}.pdf"'})
 
 
 @router.get("/menu")

@@ -90,6 +90,7 @@ const ICONOS = {
   volver: 'M19 12H5M11 6l-6 6 6 6',
   reservas: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h3',
   config: 'M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4M14 4v4M6 10v4M12 16v4',
+  factura: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
   taza: 'M5 8h12v5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM17 9h1.5a2.5 2.5 0 0 1 0 5H17M8 2v3M12 2v3M4 21h14',
 };
 const SVG = 'http://www.w3.org/2000/svg';
@@ -173,6 +174,8 @@ export function marco(yo) {
   if (yo.rol === 'admin') {
     nav.push(h('p', { className: 'grupo' }, 'Administración'),
       ...SECCIONES.map(([id, nombre, ico]) => enlace('/admin.html#' + id, nombre, ico)));
+    // Con JZBill conectado: sus pantallas (razon social, certificados de ARCA, comprobantes) se ven adentro de JZCafe.
+    if (config.facturacion_pantallas) nav.push(enlace('/facturacion/', 'Facturación', 'factura'));
   }
   // Reservas sin confirmar: el numero al lado de Reservas, para que no venzan sin que nadie las vea.
   if (yo.rol !== 'cocina') {

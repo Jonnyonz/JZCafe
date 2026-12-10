@@ -28,6 +28,8 @@ sudo ./install.sh
 
 Genera `.env` con claves aleatorias y deja la app en el puerto 8070. Si el código está parado en el tag de su versión baja la imagen publicada (`ghcr.io/jonnyonz/jzcafe:vX.Y.Z`); si no, o con `JZC_BUILD=1`, la compila ahí mismo. Para actualizar se vuelve a correr: trae la versión nueva (`git pull --ff-only`), respalda la base y las fotos en `backups/` y reconstruye. `JZC_NO_UPDATE=1` reconstruye sin traer código. La base vive en el volumen `db` y las fotos en el volumen `fotos`.
 
+**Facturación electrónica (opcional, solo con Docker).** `sudo JZC_FACTURACION=1 ./install.sh` suma JZBill, el facturador de ARCA de la Suite, como un contenedor más (`bill`): no publica puerto ni necesita dirección propia, usa otra base en el mismo PostgreSQL y queda activado para las corridas siguientes, que también lo actualizan y respaldan su base. Sus pantallas se ven en JZCafe, menú **Facturación** (`/facturacion/`, solo administrador): ahí se crea el administrador de JZBill con el token que muestra el instalador, se cargan la razón social, el certificado de ARCA y el punto de venta, y en Integraciones se crea una clave de API para JZCafe. Esa clave va en `BILL_API_KEY=` del `.env` (después, `docker compose up -d`). Desde ahí, cada cuenta cerrada sale con factura; si JZBill o ARCA no responden, la cuenta se cierra igual y la factura se reintenta desde el ticket. Guardar aparte de la base `bill/clave-secretos`: cifra los certificados.
+
 **Nativo** (Debian 12/13 o Ubuntu 24.04, sin Docker ni compilador):
 
 ```bash
@@ -204,13 +206,13 @@ Hecho:
 
 - Interfaz web para cliente, camarero, cocina y administración.
 - Fotos de productos, comandas a impresora de cocina por red y cola sin conexión del camarero.
-- Ticket de cierre (no es factura).
+- Ticket de cierre, con factura electrónica (ARCA) si está conectado JZBill como módulo de facturación.
 - Instaladores con Docker y nativo, con actualizador, e imagen en GitHub Container Registry.
 
 Pendiente:
 
 - Reservas: el flujo de WhatsApp, que se arma fuera de JZCafe (n8n) con el aviso de reservas y la API.
-- Facturación electrónica (segunda etapa, con JZBill).
+- Facturación: movimiento de caja por cada venta, factura en formato ticket de 80 mm, facturas A/B y JZBill en la instalación nativa.
 
 ## Licencia
 

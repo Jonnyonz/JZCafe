@@ -11,7 +11,9 @@ from jztech_core.sessions import SESSION_COOKIE_NAME
 ROLES = ("admin", "camarero", "cocina")
 
 
-async def current_user(request: Request) -> dict[str, Any]:
+async def session_user(request: Request) -> dict[str, Any]:
+    """Usuario de la sesion, sin exigir el CSRF de JZCafe. Solo para el reenvio a JZBill (bill_proxy), que lleva
+    el CSRF de JZBill y lo valida JZBill. Todo lo demas usa current_user."""
     token = request.cookies.get(SESSION_COOKIE_NAME)
     if not token:
         raise HTTPException(status_code=401, detail="Sesion requerida.")
@@ -28,7 +30,11 @@ async def current_user(request: Request) -> dict[str, Any]:
     if row is None:
         raise HTTPException(status_code=401, detail="Usuario inactivo.")
 
-    user = {"id": row["id"], "username": row["username"], "role": row["role"]}
+    return {"id": row["id"], "username": row["username"], "role": row["role"]}
+
+
+async def current_user(request: Request) -> dict[str, Any]:
+    user = await session_user(request)
     # CSRF se exige en POST/PUT/PATCH/DELETE y queda atado al usuario de la sesion.
     await enforce_csrf(request, request.app.state.settings.secret_key, str(user["id"]))
     return user
