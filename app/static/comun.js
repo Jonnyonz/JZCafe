@@ -18,8 +18,9 @@ export let config = {
 };
 export const usarConfig = nueva => { config = { ...config, ...nueva }; };
 
-export const plata = centavos =>
-  (centavos / 100).toLocaleString('es-AR', { style: 'currency', currency: config.moneda });
+// `corta` saca los decimales cuando son cero ($ 9.800): para las pantallas de cliente, camarero y cocina.
+export const plata = (centavos, corta = false) => (centavos / 100).toLocaleString('es-AR',
+  { style: 'currency', currency: config.moneda, minimumFractionDigits: corta && centavos % 100 === 0 ? 0 : 2 });
 
 // crypto.randomUUID solo existe en HTTPS; en la red local por HTTP se arma con getRandomValues.
 export function uuid() {
@@ -92,6 +93,11 @@ const ICONOS = {
   config: 'M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4M14 4v4M6 10v4M12 16v4',
   factura: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
   taza: 'M5 8h12v5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM17 9h1.5a2.5 2.5 0 0 1 0 5H17M8 2v3M12 2v3M4 21h14',
+  reloj: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+  mas: 'M12 5v14M5 12h14',
+  menos: 'M5 12h14',
+  atras: 'M15 5l-7 7 7 7',
+  hecho: 'M5 12.5l4.5 4.5L19 7.5',
 };
 const SVG = 'http://www.w3.org/2000/svg';
 export function icono(nombre) {
@@ -128,6 +134,7 @@ export function casillasDieta() {
     nodo,
     elegidas: () => casillas.filter(([, c]) => c.checked).map(([clave]) => clave),
     limpiar: () => casillas.forEach(([, c]) => { c.checked = false; }),
+    marcar: lista => casillas.forEach(([clave, c]) => { c.checked = lista.includes(clave); }),
   };
 }
 
@@ -229,13 +236,14 @@ export function marco(yo) {
 
 // Arranque de una pantalla interna: exige uno de los roles, arma el marco, Volver y Esc.
 // `volver` devuelve true si resolvio la vuelta adentro de la pantalla; si no, se va al inicio.
-export async function iniciar(roles, volver = () => false) {
+// Camarero y cocina traen su propio marco: pasan `conMarco` en false.
+export async function iniciar(roles, volver = () => false, conMarco = true) {
   const yo = await sesion();
   if (!yo || !roles.includes(yo.rol)) {
     location.replace('/');
     return new Promise(() => {});
   }
-  marco(yo);
+  if (conMarco) marco(yo);
   const atras = () => { if (!volver()) location.href = '/'; };
   const enlace = document.querySelector('.volver');
   enlace.replaceChildren(icono('volver'), h('span', {}, 'Volver'));

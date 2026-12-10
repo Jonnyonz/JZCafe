@@ -4,21 +4,29 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cocina · JZCafe</title>
-<script src="/tema.js"></script>
 <link rel="stylesheet" href="/jz/suite.css">
 <link rel="stylesheet" href="/app.css">
 </head>
-<body>
+<body class="cocina">
 
-<header class="barra">
+<header class="k-cab">
   <a class="volver" href="/">Volver</a>
-  <strong>Cocina</strong>
+  <h1>Cocina</h1>
+  <span class="k-filtro" id="cuenta">Todas</span>
+  <span class="hueco"></span>
+  <span class="k-vivo" id="vivo">En vivo</span>
+  <strong class="k-reloj" id="reloj"></strong>
 </header>
 
 <main>
   <p id="error" class="error" role="alert"></p>
   <section id="comandas"></section>
 </main>
+
+<footer class="k-pie">
+  <span id="leyenda"></span>
+  <span>Tocá un plato para marcarlo solo a él</span>
+</footer>
 
 <script type="module" src="/cocina.js"></script>
 </body>

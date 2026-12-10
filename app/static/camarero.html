@@ -4,49 +4,79 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mesas · JZCafe</title>
-<script src="/tema.js"></script>
 <link rel="stylesheet" href="/jz/suite.css">
 <link rel="stylesheet" href="/app.css">
 </head>
-<body>
+<body class="cafe personal">
 
-<header class="barra">
-  <a class="volver" href="/">Volver</a>
-  <strong id="titulo">Mesas</strong>
-</header>
+<nav id="riel" class="riel" aria-label="Navegación"></nav>
 
 <main>
   <p id="error" class="error" role="alert"></p>
   <p id="cola" class="aviso" hidden></p>
 
-  <section id="mesas" class="grilla"></section>
+  <section id="v-mesas">
+    <header class="cab">
+      <a class="volver" href="/">Volver</a>
+      <h1>Mesas</h1>
+      <span class="hueco"></span>
+      <button id="listos" class="listos" type="button" aria-pressed="false" hidden></button>
+    </header>
+    <div class="pildoras"><span class="pildora activa" id="todas">Todas</span></div>
+    <div id="mesas" class="mesas"></div>
+  </section>
 
-  <section id="cuenta" class="dos-col" hidden>
-    <div class="col-cuenta">
-      <div id="items" class="tarjeta"></div>
-      <div id="general" class="tarjeta general"></div>
-      <div class="total"><span class="cap">Total</span><strong id="total"></strong></div>
-      <div class="acciones">
-        <button class="btn btn-p" id="enviar">Enviar a cocina</button>
-        <button class="btn" id="cerrar">Cerrar cuenta</button>
-      </div>
-      <div id="union" class="union"></div>
+  <!-- Carta para sumar productos a la mesa elegida: ocupa el lugar de la grilla de mesas. -->
+  <section id="v-carta" hidden>
+    <header class="cab">
+      <button id="c-volver" class="atras" type="button" aria-label="Volver a la cuenta"></button>
+      <h1 id="c-titulo">Agregar</h1>
+    </header>
+    <div class="par">
+      <label>Cantidad <input id="cantidad" type="number" min="1" max="20" value="1" inputmode="numeric"></label>
+      <label>Nota para cocina <input id="nota" maxlength="200" placeholder="Opcional"></label>
     </div>
-    <div class="col-menu">
-      <h2>Agregar</h2>
-      <div class="par">
-        <label>Cantidad <input id="cantidad" type="number" min="1" max="20" value="1" inputmode="numeric"></label>
-        <label>Nota para cocina <input id="nota" maxlength="200" placeholder="Opcional"></label>
-      </div>
-      <div id="dietas"></div>
-      <div id="menu"></div>
-    </div>
+    <div id="dietas"></div>
+    <div id="menu"></div>
   </section>
 </main>
 
+<aside class="panel" aria-label="Cuenta de la mesa">
+  <div class="panel-cuerpo">
+    <p id="p-vacio" class="muted">Elegí una mesa para ver su cuenta.</p>
+    <div id="p-cuenta" hidden>
+      <div class="panel-cab">
+        <button id="p-volver" class="atras solo-cel" type="button" aria-label="Volver a las mesas"></button>
+        <div><p id="p-sub" class="p-sub"></p><h2 id="p-mesa" class="p-mesa"></h2></div>
+      </div>
+      <div id="p-listo" class="p-listo" hidden>
+        <span><strong id="p-listo-t"></strong><span id="p-listo-d"></span></span>
+        <button id="entregado" class="btn btn-p" type="button">Entregado</button>
+      </div>
+      <div id="items"></div>
+      <details id="d-general" class="plegable" hidden>
+        <summary>Restricción para todo el pedido</summary>
+        <div id="general" class="general"></div>
+      </details>
+    </div>
+  </div>
+  <div id="p-pie" class="panel-pie" hidden>
+    <div class="total"><span>Total</span><strong id="total"></strong></div>
+    <button class="btn btn-p ancho" id="enviar" type="button" hidden>Enviar a cocina</button>
+    <div class="acciones">
+      <button class="btn" id="agregar" type="button">Agregar</button>
+      <button class="btn btn-osc" id="cerrar" type="button">Cobrar</button>
+    </div>
+    <details id="mas" class="plegable">
+      <summary>Más</summary>
+      <div id="union" class="union"></div>
+    </details>
+  </div>
+</aside>
+
 <dialog id="dlg-cerrar">
   <form method="dialog" id="f-cerrar">
-    <h1>Cerrar cuenta</h1>
+    <h1>Cobrar</h1>
     <p>Total: <strong id="dlg-total"></strong></p>
     <label>Medio de pago
       <select id="pago"></select>

@@ -5,34 +5,73 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Menú · JZCafe</title>
-<script src="/tema.js"></script>
 <link rel="stylesheet" href="/jz/suite.css">
 <link rel="stylesheet" href="/app.css">
 </head>
-<body class="cliente con-pie">
+<body class="cafe qr-mesa">
 
-<header class="barra">
-  <span class="logo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h12v5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM17 9h1.5a2.5 2.5 0 0 1 0 5H17M8 2v3M12 2v3M4 21h14"/></svg></span>
-  <div><span class="cap" id="local">JZCafe</span><strong id="mesa">Menú</strong></div>
-</header>
+<p id="error" class="error c-error" role="alert"></p>
 
-<main>
-  <p id="error" class="error" role="alert"></p>
+<!-- Tres vistas en la misma pagina: el menu, un producto y el pedido antes de enviarlo. -->
+<div id="v-menu">
+  <header class="c-cab">
+    <span class="logo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h12v5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM17 9h1.5a2.5 2.5 0 0 1 0 5H17M8 2v3M12 2v3M4 21h14"/></svg></span>
+    <div><span class="c-sub" id="local-mesa">JZCafe</span><h1>¿Qué te traemos?</h1></div>
+  </header>
+  <main>
+    <button id="aviso" class="c-aviso" type="button" hidden>
+      <span><strong id="aviso-t"></strong><span id="aviso-d"></span></span><em>Ver</em>
+    </button>
+    <nav id="cats" class="pildoras" aria-label="Categorías"></nav>
+    <div id="menu"></div>
+    <section id="pedido" hidden>
+      <h2 class="t-cat">Lo que ya pediste</h2>
+      <div id="estado"></div>
+    </section>
+  </main>
+  <footer id="pie" class="c-pie" hidden>
+    <button id="ver" class="c-ver" type="button"><span id="cant" class="c-cant"></span>Ver mi pedido<strong id="total"></strong></button>
+  </footer>
+</div>
 
-  <section id="pedido" class="tarjeta" hidden>
+<div id="v-producto" hidden>
+  <div class="det-foto">
+    <span id="d-foto"></span>
+    <button id="d-volver" class="atras" type="button" aria-label="Volver al menú"></button>
+  </div>
+  <main class="det">
+    <div class="det-tit"><h1 id="d-nombre"></h1><strong id="d-precio"></strong></div>
+    <p id="d-desc" class="muted"></p>
+    <div id="d-restr">
+      <h2 class="subt">Restricciones<small>opcional</small></h2>
+      <div id="d-dietas"></div>
+    </div>
+    <label class="subt" for="d-nota">Aclaración<small>opcional</small></label>
+    <textarea id="d-nota" maxlength="200" rows="2" placeholder="Por ejemplo: bien caliente, sin hielo"></textarea>
+  </main>
+  <footer class="c-pie">
+    <span class="pasos">
+      <button id="d-menos" type="button" aria-label="Una unidad menos"></button>
+      <span id="d-cant" aria-live="polite">1</span>
+      <button id="d-mas" type="button" aria-label="Una unidad más"></button>
+    </span>
+    <button id="d-agregar" class="c-ver" type="button"><span id="d-txt">Agregar</span><strong id="d-total"></strong></button>
+  </footer>
+</div>
+
+<div id="v-carrito" hidden>
+  <header class="c-cab">
+    <button id="c-volver" class="atras" type="button" aria-label="Volver al menú"></button>
     <h1>Tu pedido</h1>
-    <div id="estado"></div>
-  </section>
-
-  <section id="general" class="tarjeta general" hidden></section>
-  <div id="menu"></div>
-</main>
-
-<footer id="pie" class="pie" hidden>
-  <strong id="total"></strong>
-  <span class="hueco"></span>
-  <button class="btn btn-p" id="enviar">Enviar pedido</button>
-</footer>
+  </header>
+  <main>
+    <div id="c-lineas"></div>
+    <section id="general" class="general"></section>
+  </main>
+  <footer class="c-pie">
+    <button id="enviar" class="c-ver" type="button">Enviar pedido<strong id="e-total"></strong></button>
+  </footer>
+</div>
 
 <script type="module" src="/cliente.js"></script>
 </body>

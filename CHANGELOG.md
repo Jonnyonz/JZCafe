@@ -1,5 +1,33 @@
 # Cambios
 
+## 0.11.0 — 2026-12-10
+
+Rediseño visual de las pantallas del cliente, el camarero y la cocina (fase 1: solo interfaz). No cambia rutas,
+API ni base de datos; no trae migración. Administración, Reservas e Inicio siguen con el marco de la Suite.
+
+- **Colores y componentes propios** para estas pantallas: fondo cálido, un solo verde de marca y los mismos
+  colores de estado en todos lados (en cocina = ámbar, listo = verde, demorado = rojo), siempre con el estado
+  escrito además de pintado. Botones de 48 px o más. El cliente y el camarero quedan siempre en claro y la
+  cocina siempre en oscuro, sin depender del tema de la Suite.
+- **Cliente (QR)**: categorías arriba en píldoras, productos con foto grande y un **+** para sumar de un toque.
+  Tocar el producto abre su detalle (restricciones, aclaración y cantidad). **Ver mi pedido** muestra lo elegido
+  antes de enviarlo, con la restricción para todo el pedido. Arriba, un aviso dice cuántos productos están en
+  preparación o listos. El botón Atrás del teléfono vuelve entre estas vistas.
+- **Camarero**: barra de íconos en lugar de la barra lateral, grilla de mesas con su estado (libre, en cocina,
+  listo para servir, reservada) y el total, y la cuenta de la mesa elegida en un panel al costado. **Entregado**
+  marca de una vez todos los platos listos; **N platos listos** filtra las mesas que tienen algo para llevar.
+  Anular, quitar, unir mesas y pasar la cuenta siguen estando: al tocar el renglón o en **Más**. En el teléfono la
+  cuenta ocupa toda la pantalla y la barra de íconos va abajo.
+- **Cocina**: comandas con cabecera de color según la espera (los minutos de Configuración), letra grande, reloj
+  y punto de "En vivo". **Listo** marca toda la comanda; tocar un plato lo marca solo a él.
+- Los importes de estas pantallas se muestran sin decimales cuando son redondos (`$ 9.800`).
+- La página pública de reservas toma los colores nuevos.
+
+Pendiente (necesita cambios de servidor, fase 2): opciones de producto con precio (tamaño, leche, extras),
+llamado al mozo, estaciones de cocina y barra, zonas de mesas, estado "pide la cuenta", caja, y mostrar hace
+cuánto se abrió la cuenta y quién cargó cada comanda. También faltan los archivos de las tipografías (Inter y
+Bricolage Grotesque): hasta que se agreguen se usa la letra del sistema.
+
 ## 0.10.0 — 2026-12-10
 
 Facturación electrónica (ARCA) con JZBill como módulo. Es opcional: sin activarla, todo sigue igual.
