@@ -438,3 +438,37 @@ button.k-item { cursor: pointer; }
   .cocina > main { padding: 0 16px 16px; }
   .k-pie { padding: 0 16px 16px; }
 }
+
+/* ===== La misma estetica en el resto del sistema (0.11.1): Inicio, Administracion, Reservas, Ticket y reserva publica ===== */
+/* Estas pantallas si siguen el tema claro u oscuro del boton de la barra lateral (tema.js). Camarero y cliente no lo cargan. */
+[data-theme="dark"] body.cafe {
+  --bg: #15120F; --sf: #24201C; --sf2: #2E2924; --ln: #3A332D; --ln2: #3A332D; --tp: #F5EFE8; --ts: #B7ADA3; --tm: #B7ADA3;
+  --ac: #2B8A72; --ach: #34A086; --acs: rgba(111, 194, 171, .16); --act: #8FD6C1;
+  --ok: #2B8A72; --oks: rgba(111, 194, 171, .16); --okt: #8FD6C1;
+  --wn: #E0A33A; --wns: rgba(224, 163, 58, .16); --wnt: #F0C778;
+  --dg: #E5594C; --dgs: rgba(229, 89, 76, .16); --dgt: #F2A199;
+  --ne: rgba(255, 255, 255, .07); --net: #B7ADA3;
+  --ink: #0E0C0A; --ink2: #24201C; --inkln: #2E2924;
+}
+.cafe .logo { background: var(--ac); color: #fff; }
+.cafe .barra > strong, .cafe .kpi strong, .cafe .total strong, .cafe .reserva .hora { font-family: var(--ft); font-weight: 700; letter-spacing: 0; }
+.cafe .barra > strong { font-size: 30px; }
+.cafe .cantidad { font-family: var(--f); }
+.cafe .tarjeta, .cafe .kpis { border-radius: 16px; }
+.cafe .celda { border-radius: 14px; }
+.cafe .mono { font-family: var(--f); }
+.cafe .fila > .mono { font-weight: 600; }
+.cafe .item { height: 40px; border-radius: 10px; font-size: 14px; }
+.cafe .item.activo::before { display: none; }
+.cafe #tabs .btn { min-height: 44px; border-radius: 0; }
+.cafe dialog .acciones .btn { height: 48px; }
+/* Reserva publica: la misma cabecera que el menu del cliente. */
+.cafe.cliente .barra { position: static; max-width: 560px; margin: 0 auto; padding: 20px 20px 4px; background: none; color: var(--tp); }
+.cafe.cliente .barra .logo { width: 44px; height: 44px; border-radius: 12px; }
+.cafe.cliente .barra .logo .ico { width: 22px; height: 22px; }
+.cafe.cliente .barra strong { font: 700 26px/1.15 var(--ft); color: var(--tp); }
+.cafe.cliente .barra .cap { color: var(--ts); }
+.cafe.cliente main { padding: 16px 20px 32px; }
+@media (max-width: 900px) {
+  .cafe .barra > strong { font-size: 22px; }
+}

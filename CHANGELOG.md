@@ -1,5 +1,17 @@
 # Cambios
 
+## 0.11.1 — 2026-12-11
+
+El diseño nuevo en todo el sistema (solo interfaz; sin migración ni cambios de API).
+
+- **Inicio, Administración (todas las pestañas), Reservas y Ticket** usan los mismos colores, tipografías,
+  botones y tarjetas que las pantallas del camarero y el cliente. Conservan la barra lateral.
+- En estas pantallas el botón **Tema oscuro** sigue funcionando, ahora con los tonos cálidos de la cocina.
+- La **reserva pública** lleva la misma cabecera que el menú del cliente y queda siempre en claro.
+- Los importes dejan la letra monoespaciada.
+
+No cambia el módulo de Facturación (`/facturacion/`), que es la interfaz de JZBill.
+
 ## 0.11.0 — 2026-12-10
 
 Rediseño visual de las pantallas del cliente, el camarero y la cocina (fase 1: solo interfaz). No cambia rutas,
