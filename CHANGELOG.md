@@ -22,11 +22,12 @@ API ni base de datos; no trae migración. Administración, Reservas e Inicio sig
   y punto de "En vivo". **Listo** marca toda la comanda; tocar un plato lo marca solo a él.
 - Los importes de estas pantallas se muestran sin decimales cuando son redondos (`$ 9.800`).
 - La página pública de reservas toma los colores nuevos.
+- **Tipografías propias** (Inter y Bricolage Grotesque), alojadas en el servidor: no se piden a Google y andan
+  sin conexión.
 
 Pendiente (necesita cambios de servidor, fase 2): opciones de producto con precio (tamaño, leche, extras),
 llamado al mozo, estaciones de cocina y barra, zonas de mesas, estado "pide la cuenta", caja, y mostrar hace
-cuánto se abrió la cuenta y quién cargó cada comanda. También faltan los archivos de las tipografías (Inter y
-Bricolage Grotesque): hasta que se agreguen se usa la letra del sistema.
+cuánto se abrió la cuenta y quién cargó cada comanda.
 
 ## 0.10.0 — 2026-12-10
 

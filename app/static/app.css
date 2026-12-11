@@ -227,6 +227,9 @@ main section > h2:first-of-type { margin-top: 0; }
    de la Suite. Aca se pisan las variables de suite.css desde el <body>: asi el tema oscuro de la Suite
    no las toca (cliente y camarero quedan siempre claros; cocina, siempre oscura).
    =================================================================================================== */
+/* Tipografias alojadas aca (no en Google Fonts): asi andan sin conexion y no se sale del servidor. */
+@font-face { font-family: Inter; font-weight: 400 700; font-display: swap; src: url(/fonts/inter.woff2) format('woff2'); }
+@font-face { font-family: 'Bricolage Grotesque'; font-weight: 500 700; font-display: swap; src: url(/fonts/bricolage-grotesque.woff2) format('woff2'); }
 body.cafe {
   --bg: #F6F3EE; --sf: #FFFFFF; --sf2: #F1ECE4; --ln: #E4DDD3; --ln2: #E4DDD3; --tp: #221C18; --ts: #5E544C; --tm: #5E544C;
   --ac: #1F6F5C; --ach: #185A4A; --acs: #E3F0EB; --act: #1F6F5C;
